@@ -7210,12 +7210,14 @@ function printInvoicesReport(){
   const rows=invs.map((inv,idx)=>{
     const line=DB.lines.find(l=>l.id===inv.lineId)||{category:'—'};
     const vehs=(inv.vehicleDetails||[]).map(v=>v.no).join('، ')||(inv.vehicleNo||'—');
+    const assetNo=inv.assetNo||'—';
     return `<tr>
       <td style="text-align:center;">${idx+1}</td>
       <td style="text-align:center;">${inv.invoiceNo||'—'}</td>
       <td>${inv.supplier||'—'}</td>
       <td>${inv.desc||'—'}</td>
       <td style="text-align:center;">${vehs}</td>
+      <td style="text-align:center;font-weight:${inv.assetNo?'700':'400'};color:${inv.assetNo?'#b8892a':'#999'};">${assetNo}</td>
       <td>${line.category}</td>
       <td style="text-align:center;">${inv.date||'—'}</td>
       <td style="text-align:center;font-weight:700;">${(inv.amount||0).toLocaleString()}</td>
@@ -7273,7 +7275,7 @@ function printInvoicesReport(){
     </div>
   </div>
   <table>
-    <thead><tr><th>#</th><th>رقم الفاتورة</th><th>المورد</th><th>وصف الخدمة</th><th>السيارة</th><th>البند</th><th>التاريخ</th><th>القيمة</th><th>الضريبة</th><th>الإجمالي</th></tr></thead>
+    <thead><tr><th>#</th><th>رقم الفاتورة</th><th>المورد</th><th>وصف الخدمة</th><th>السيارة</th><th>🏷️ رقم الأصل</th><th>البند</th><th>التاريخ</th><th>القيمة</th><th>الضريبة</th><th>الإجمالي</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
   <div class="summary-box">
