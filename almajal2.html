@@ -3773,6 +3773,8 @@ function removeContractPayment(i){
 function saveContract(){
   const no=document.getElementById('nc-no')?.value?.trim()||'';
   const tenant=document.getElementById('nc-tenant')?.value?.trim()||'';
+  const type=document.getElementById('nc-type')?.value||'';
+  const party=document.getElementById('nc-party')?.value?.trim()||'';
   const asset=document.getElementById('nc-asset')?.value?.trim()||'';
   const startDate=document.getElementById('nc-start')?.value||'';
   const endDate=document.getElementById('nc-end')?.value||'';
@@ -3780,7 +3782,7 @@ function saveContract(){
   const status=document.getElementById('nc-status')?.value||'active';
   const notes=document.getElementById('nc-notes')?.value?.trim()||'';
   const id=document.getElementById('nc-id')?.value||'';
-  if(!tenant) return showToast('أدخل اسم المستأجر','#f43f5e');
+  if(!tenant) return showToast('أدخل اسم المستأجر/الطرف الأول','#f43f5e');
   if(!DB.contracts) DB.contracts=[];
   if(!DB.purchaseRequests) DB.purchaseRequests=[];
   if(!DB.deductStatements) DB.deductStatements=[];
@@ -3789,9 +3791,9 @@ function saveContract(){
   if(!DB.tasks) DB.tasks=[];
   if(id){
     const idx=DB.contracts.findIndex(c=>c.id===id);
-    if(idx>=0) DB.contracts[idx]={...DB.contracts[idx],contractNo:no,tenant,asset,startDate,endDate,value,status,notes,payments:[...tempContractPayments,...(DB.contracts[idx].payments||[]).filter(p=>p.status==='paid')]};
+    if(idx>=0) DB.contracts[idx]={...DB.contracts[idx],contractNo:no,tenant,type,party,asset,startDate,endDate,value,status,notes,payments:[...tempContractPayments,...(DB.contracts[idx].payments||[]).filter(p=>p.status==='paid')]};
   } else {
-    DB.contracts.push({id:uid(),contractNo:no,tenant,asset,startDate,endDate,value,status,notes,payments:[...tempContractPayments]});
+    DB.contracts.push({id:uid(),contractNo:no,tenant,type,party,asset,startDate,endDate,value,status,notes,payments:[...tempContractPayments]});
   }
   tempContractPayments=[];
   saveDB(); closeModal(); render();
@@ -4215,12 +4217,41 @@ function printPurchaseReqReport(){
   win.document.close();
 }
 
-function contractsHTML(){
-  const contracts=DB.contracts||[];
-  const now=new Date();
+// ─── Contracts Filter State ───────────────────────────────────────────────
+let contractsFilter = { search:'', status:'', project:'', view:'table' };
 
-  // Build upcoming payments alert
-  let alertHtml='';
+function contractsHTML(){
+  const contracts = DB.contracts||[];
+  const now = new Date();
+  now.setHours(0,0,0,0);
+
+  // ── Filter ─────────────────────────────────────────────
+  let filtered = contracts.filter(c=>{
+    if(contractsFilter.status && c.status !== contractsFilter.status) return false;
+    if(contractsFilter.search){
+      const q = contractsFilter.search.toLowerCase();
+      const hay = (c.contractNo+' '+c.tenant+' '+c.asset+' '+c.notes+' '+(c.party||'')+' '+(c.type||'')).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  // ── Stats ──────────────────────────────────────────────
+  const totalValue    = filtered.reduce((s,c)=>s+(c.value||0),0);
+  const totalPaid     = filtered.reduce((s,c)=>{
+    return s+(c.payments||[]).filter(p=>p.status==='paid').reduce((x,p)=>x+(p.amount||0),0);
+  },0);
+  const totalPending  = filtered.reduce((s,c)=>{
+    return s+(c.payments||[]).filter(p=>p.status!=='paid').reduce((x,p)=>x+(p.amount||0),0);
+  },0);
+  const expiringSoon  = filtered.filter(c=>{
+    if(!c.endDate||c.status!=='active') return false;
+    const d = Math.ceil((new Date(c.endDate)-now)/86400000);
+    return d>=0&&d<=30;
+  }).length;
+
+  // ── Upcoming payment alerts ────────────────────────────
+  let alertRows='';
   contracts.forEach(c=>{
     (c.payments||[]).forEach((p,pi)=>{
       if(p.status==='paid') return;
@@ -4228,71 +4259,340 @@ function contractsHTML(){
       if(days>30||days<-7) return;
       const col=days<0?'#f43f5e':days<=7?'#f43f5e':'#f59e0b';
       const dayTxt=days<0?'متأخر '+Math.abs(days)+' يوم':days===0?'اليوم':'بعد '+days+' يوم';
-      alertHtml+='<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(245,158,11,0.15);">'+
-        '<span style="font-size:12px;font-weight:600;">'+c.tenant+' — '+c.contractNo+'</span>'+
-        '<span style="font-size:11px;color:var(--text3);">'+p.dueDate+'</span>'+
-        '<span style="font-size:12px;font-weight:700;color:#f59e0b;">'+fmt(p.amount)+' '+SAR+'</span>'+
-        '<span style="font-size:11px;font-weight:700;color:'+col+';">'+dayTxt+'</span>'+
-        `<button onclick="payContractPayment('${c.id}',${pi})" style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:3px 10px;color:#10b981;font-size:11px;cursor:pointer;">دفع ✓</button>`+
-      '</div>';
+      alertRows+='<tr>'+
+        '<td style="font-weight:600;">'+c.tenant+'</td>'+
+        '<td style="color:var(--text3);">'+c.contractNo+'</td>'+
+        '<td>'+(p.label||'دفعة '+(pi+1))+'</td>'+
+        '<td style="color:var(--text3);">'+p.dueDate+'</td>'+
+        '<td style="font-weight:700;color:var(--gold2);">'+fmt(p.amount||0)+' '+SAR+'</td>'+
+        '<td style="font-weight:700;color:'+col+';">'+dayTxt+'</td>'+
+        '<td><button onclick="payContractPayment(\''+c.id+'\','+pi+')" style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:3px 8px;color:#10b981;font-size:11px;cursor:pointer;">دفع ✓</button></td>'+
+      '</tr>';
     });
   });
 
-  // Build contracts list
-  let contractsHtml='';
-  if(!contracts.length){
-    contractsHtml='<div class="glass" style="padding:40px;text-align:center;color:var(--text4);">لا توجد عقود — أضف عقد جديد</div>';
+  // ── Main contracts table rows ─────────────────────────
+  let tableRows='';
+  if(!filtered.length){
+    tableRows='<tr><td colspan="12" style="text-align:center;padding:30px;color:var(--text4);">لا توجد عقود تطابق الفلتر</td></tr>';
   } else {
-    contracts.forEach(c=>{
+    filtered.forEach(c=>{
       const paid=(c.payments||[]).filter(p=>p.status==='paid').reduce((s,p)=>s+(p.amount||0),0);
-      const total=(c.payments||[]).reduce((s,p)=>s+(p.amount||0),0);
-      const remaining=total-paid;
+      const totalPay=(c.payments||[]).reduce((s,p)=>s+(p.amount||0),0);
+      const remaining=totalPay-paid;
       const daysLeft=c.endDate?Math.ceil((new Date(c.endDate)-now)/86400000):null;
       const sc=c.status==='active'?'#10b981':c.status==='expired'?'#f43f5e':'#f59e0b';
       const st=c.status==='active'?'ساري':c.status==='expired'?'منتهي':'معلق';
-
-      let paymentsRows='';
-      (c.payments||[]).forEach((p,pi)=>{
-        paymentsRows+='<tr>'+
-          '<td style="font-weight:600;">'+(p.label||'دفعة '+(pi+1))+'</td>'+
-          '<td>'+(p.dueDate||'—')+'</td>'+
-          '<td style="font-weight:700;">'+fmt(p.amount||0)+' '+SAR+'</td>'+
-          '<td><span style="background:'+(p.status==='paid'?'rgba(16,185,129,0.1)':'rgba(245,158,11,0.1)')+';color:'+(p.status==='paid'?'#10b981':'#f59e0b')+';border-radius:50px;padding:2px 8px;font-size:11px;">'+(p.status==='paid'?'✓ مدفوع':'معلقة')+'</span></td>'+
-          `<td>${p.status!=='paid'?`<button onclick="payContractPayment('${c.id}',${pi})" style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:3px 8px;color:#10b981;font-size:11px;cursor:pointer;">دفع ✓</button>`:''}</td>`+
-        '</tr>';
-      });
-
-      contractsHtml+='<div class="glass" style="padding:18px;margin-bottom:12px;">'+
-        '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">'+
-          '<div>'+
-            '<div style="font-weight:800;font-size:15px;">'+c.tenant+'</div>'+
-            '<div style="font-size:11px;color:var(--text4);margin-top:3px;">رقم العقد: '+c.contractNo+' | '+(c.asset||'')+'</div>'+
-            '<div style="font-size:11px;color:var(--text4);">'+(c.startDate||'')+(c.endDate?' ← '+c.endDate:'')+(daysLeft!==null?' | '+(daysLeft>0?'متبقي '+daysLeft+' يوم':'انتهى'):'')+'</div>'+
+      const nextPay=(c.payments||[]).find(p=>p.status!=='paid');
+      const daysLeftColor = daysLeft!==null?(daysLeft<=7&&daysLeft>=0?'#f43f5e':daysLeft<0?'#94a3b8':'var(--text)'):'var(--text)';
+      const pct=totalPay>0?Math.round(paid/totalPay*100):0;
+      tableRows+=
+        '<tr style="cursor:pointer;" onclick="toggleContractDetail(\''+c.id+'\')">' +
+        '<td style="font-weight:700;color:var(--gold2);">'+(c.contractNo||'—')+'</td>'+
+        '<td style="font-weight:700;">'+c.tenant+'</td>'+
+        '<td style="color:var(--text3);">'+(c.type||'—')+'</td>'+
+        '<td style="color:var(--text3);">'+(c.asset||'—')+'</td>'+
+        '<td style="color:var(--text3);">'+(c.party||'—')+'</td>'+
+        '<td>'+(c.startDate||'—')+'</td>'+
+        '<td style="color:'+daysLeftColor+';font-weight:'+(daysLeft!==null&&daysLeft<=30?'700':'400')+';">'+(c.endDate||'—')+'</td>'+
+        '<td style="font-weight:700;color:var(--gold2);">'+fmt(c.value||0)+'</td>'+
+        '<td style="color:#10b981;font-weight:600;">'+fmt(paid)+'</td>'+
+        '<td style="color:#f43f5e;font-weight:600;">'+fmt(remaining)+'</td>'+
+        '<td>'+
+          '<div style="display:flex;align-items:center;gap:5px;">'+
+          '<div style="flex:1;height:5px;background:rgba(0,0,0,0.1);border-radius:3px;overflow:hidden;min-width:40px;">'+
+            '<div style="height:100%;width:'+pct+'%;background:#10b981;border-radius:3px;"></div></div>'+
+          '<span style="font-size:11px;color:var(--text3);">'+pct+'%</span></div>'+
+        '</td>'+
+        '<td style="white-space:nowrap;">'+
+          '<span style="background:'+sc+'18;color:'+sc+';border:1px solid '+sc+'33;border-radius:50px;padding:2px 8px;font-size:11px;font-weight:700;">'+st+'</span>'+
+        '</td>'+
+        '<td style="white-space:nowrap;">'+
+          '<button onclick="event.stopPropagation();openModal(\'editContract\',\''+c.id+'\')" style="background:rgba(212,168,67,0.1);border:1px solid rgba(212,168,67,0.3);border-radius:6px;padding:3px 8px;color:var(--gold2);font-size:11px;cursor:pointer;" title="تعديل">✏️</button> '+
+          '<button onclick="event.stopPropagation();deleteContract(\''+c.id+'\')" style="background:rgba(244,63,94,0.08);border:1px solid rgba(244,63,94,0.2);border-radius:6px;padding:3px 8px;color:#f43f5e;font-size:11px;cursor:pointer;" title="حذف">🗑</button>'+
+        '</td>'+
+        '</tr>'+
+        // Expandable detail row
+        '<tr id="ctr-'+c.id+'" style="display:none;"><td colspan="14" style="padding:0;">'+
+          '<div style="background:rgba(255,255,255,0.03);border-radius:8px;padding:14px;margin:4px 0;">'+
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px;">'+
+              (c.notes?'<div><span style="font-size:10px;color:var(--text4);">ملاحظات</span><div style="font-size:12px;margin-top:2px;">'+c.notes+'</div></div>':'')+
+              (nextPay?'<div><span style="font-size:10px;color:var(--text4);">الدفعة القادمة</span><div style="font-size:12px;font-weight:700;color:#f59e0b;margin-top:2px;">'+fmt(nextPay.amount)+' '+SAR+' — '+nextPay.dueDate+'</div></div>':'')+
+              '<div><span style="font-size:10px;color:var(--text4);">عدد الدفعات</span><div style="font-size:12px;margin-top:2px;">'+(c.payments||[]).length+' دفعة</div></div>'+
+            '</div>'+
+            buildPaymentsTable(c)+
           '</div>'+
-          '<div style="display:flex;gap:6px;">'+
-            '<span style="background:'+sc+'18;color:'+sc+';border:1px solid '+sc+'33;border-radius:50px;padding:3px 10px;font-size:11px;font-weight:700;">'+st+'</span>'+
-            `<button onclick="openModal('editContract','${c.id}')" style="background:rgba(212,168,67,0.1);border:1px solid rgba(212,168,67,0.3);border-radius:6px;padding:4px 10px;color:var(--gold2);font-size:11px;cursor:pointer;">✏️</button>`+
-            `<button onclick="deleteContract('${c.id}')" style="background:rgba(244,63,94,0.08);border:1px solid rgba(244,63,94,0.2);border-radius:6px;padding:4px 10px;color:#f43f5e;font-size:11px;cursor:pointer;">🗑</button>`+
-          '</div>'+
-        '</div>'+
-        '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px;">'+
-          '<div style="background:rgba(255,255,255,0.04);border-radius:8px;padding:10px;text-align:center;"><div style="font-size:9px;color:var(--text4);margin-bottom:3px;">قيمة العقد</div><div style="font-weight:800;font-size:13px;color:var(--gold2);">'+fmt(c.value||0)+' '+SAR+'</div></div>'+
-          '<div style="background:rgba(16,185,129,0.08);border-radius:8px;padding:10px;text-align:center;"><div style="font-size:9px;color:var(--text4);margin-bottom:3px;">المدفوع</div><div style="font-weight:800;font-size:13px;color:#10b981;">'+fmt(paid)+' '+SAR+'</div></div>'+
-          '<div style="background:rgba(244,63,94,0.08);border-radius:8px;padding:10px;text-align:center;"><div style="font-size:9px;color:var(--text4);margin-bottom:3px;">المتبقي</div><div style="font-weight:800;font-size:13px;color:#f43f5e;">'+fmt(remaining)+' '+SAR+'</div></div>'+
-        '</div>'+
-        '<table class="tbl"><thead><tr><th>الدفعة</th><th>تاريخ الاستحقاق</th><th>المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>'+paymentsRows+'</tbody></table>'+
-        (c.notes?'<div style="font-size:11px;color:var(--text4);margin-top:10px;padding:8px;background:rgba(255,255,255,0.03);border-radius:8px;">📝 '+c.notes+'</div>':'')+
-      '</div>';
+        '</td></tr>';
     });
   }
 
+  // ── Totals row ─────────────────────────────────────────
+  const grandPaid = filtered.reduce((s,c)=>{
+    return s+(c.payments||[]).filter(p=>p.status==='paid').reduce((x,p)=>x+(p.amount||0),0);
+  },0);
+  const grandRem = filtered.reduce((s,c)=>{
+    return s+(c.payments||[]).filter(p=>p.status!=='paid').reduce((x,p)=>x+(p.amount||0),0);
+  },0);
+
+  const alertSection = alertRows
+    ? `<div style="background:rgba(245,158,11,0.07);border:1px solid rgba(245,158,11,0.25);border-radius:12px;padding:14px;margin-bottom:16px;">
+        <div style="font-weight:700;font-size:13px;color:#f59e0b;margin-bottom:10px;">🔔 تنبيهات الدفعات القادمة والمتأخرة</div>
+        <div style="overflow-x:auto;"><table class="tbl"><thead><tr>
+          <th>المستأجر</th><th>رقم العقد</th><th>الدفعة</th><th>تاريخ الاستحقاق</th><th>المبلغ</th><th>الموعد</th><th></th>
+        </tr></thead><tbody>${alertRows}</tbody></table></div>
+       </div>`
+    : '';
+
   return `
-  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-    <div style="font-weight:800;font-size:16px;">📄 العقود المستأجرة</div>
-    <button onclick="openModal('addContract')" class="btn btn-gold btn-pill btn-sm">+ عقد جديد</button>
+  <!-- Header -->
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+    <div style="font-weight:800;font-size:16px;">📄 العقود</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button onclick="exportContractsExcel()" class="btn btn-ghost btn-pill btn-sm" title="تصدير Excel">⬇ Excel</button>
+      <button onclick="openModal('addContract')" class="btn btn-gold btn-pill btn-sm">+ عقد جديد</button>
+    </div>
   </div>
-  ${alertHtml?'<div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:14px;margin-bottom:16px;"><div style="font-weight:700;font-size:13px;color:#f59e0b;margin-bottom:8px;">🔔 تنبيهات الدفعات القادمة</div>'+alertHtml+'</div>':''}
-  ${contractsHtml}`;
+
+  <!-- KPI Cards -->
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px;">
+    <div class="glass" style="padding:12px;text-align:center;">
+      <div style="font-size:9px;color:var(--text4);margin-bottom:4px;">إجمالي العقود</div>
+      <div style="font-weight:800;font-size:18px;color:var(--gold2);">${filtered.length}</div>
+    </div>
+    <div class="glass" style="padding:12px;text-align:center;">
+      <div style="font-size:9px;color:var(--text4);margin-bottom:4px;">إجمالي القيم</div>
+      <div style="font-weight:800;font-size:14px;color:var(--gold2);">${fmt(totalValue)} ${SAR}</div>
+    </div>
+    <div class="glass" style="padding:12px;text-align:center;">
+      <div style="font-size:9px;color:var(--text4);margin-bottom:4px;">المدفوع</div>
+      <div style="font-weight:800;font-size:14px;color:#10b981;">${fmt(totalPaid)} ${SAR}</div>
+    </div>
+    <div class="glass" style="padding:12px;text-align:center;">
+      <div style="font-size:9px;color:var(--text4);margin-bottom:4px;">المتبقي</div>
+      <div style="font-weight:800;font-size:14px;color:#f43f5e;">${fmt(totalPending)} ${SAR}</div>
+    </div>
+    <div class="glass" style="padding:12px;text-align:center;">
+      <div style="font-size:9px;color:var(--text4);margin-bottom:4px;">تنتهي خلال 30 يوم</div>
+      <div style="font-weight:800;font-size:18px;color:${expiringSoon>0?'#f59e0b':'var(--text2)'};">${expiringSoon}</div>
+    </div>
+  </div>
+
+  ${alertSection}
+
+  <!-- Filter Bar -->
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+    <input id="ctr-search" class="inp" placeholder="🔍 بحث برقم العقد، المستأجر، الأصل..." style="flex:1;min-width:180px;"
+      value="${contractsFilter.search}" oninput="contractsFilter.search=this.value;refreshContractsTable()">
+    <select id="ctr-status" class="inp" style="width:140px;" onchange="contractsFilter.status=this.value;refreshContractsTable()">
+      <option value="">كل الحالات</option>
+      <option value="active" ${contractsFilter.status==='active'?'selected':''}>ساري</option>
+      <option value="expired" ${contractsFilter.status==='expired'?'selected':''}>منتهي</option>
+      <option value="suspended" ${contractsFilter.status==='suspended'?'selected':''}>معلق</option>
+    </select>
+    <select id="ctr-type" class="inp" style="width:140px;" onchange="contractsFilter.type=this.value||'';refreshContractsTable()">
+      <option value="">كل الأنواع</option>
+      <option value="إيجار">إيجار</option>
+      <option value="صيانة">صيانة</option>
+      <option value="توريد">توريد</option>
+      <option value="خدمات">خدمات</option>
+      <option value="مقاولة">مقاولة</option>
+    </select>
+    <button onclick="contractsFilter={search:'',status:'',type:'',project:''};document.getElementById('ctr-search').value='';refreshContractsTable();" class="btn btn-ghost btn-pill btn-sm">↺ إعادة تعيين</button>
+  </div>
+
+  <!-- Table -->
+  <div class="glass" style="padding:0;overflow:hidden;">
+    <div style="overflow-x:auto;">
+      <table class="tbl" id="contracts-main-table">
+        <thead>
+          <tr>
+            <th>رقم العقد</th>
+            <th>المستأجر / الطرف</th>
+            <th>نوع العقد</th>
+            <th>الأصل / الموضوع</th>
+            <th>الطرف الآخر</th>
+            <th>تاريخ البدء</th>
+            <th>تاريخ الانتهاء</th>
+            <th>قيمة العقد</th>
+            <th>المدفوع</th>
+            <th>المتبقي</th>
+            <th>نسبة السداد</th>
+            <th>الحالة</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="contracts-tbody">
+          ${tableRows}
+        </tbody>
+        ${filtered.length?`<tfoot><tr style="background:rgba(184,137,42,0.07);font-weight:700;">
+          <td colspan="7" style="text-align:left;padding:8px 12px;font-size:12px;color:var(--text3);">الإجمالي (${filtered.length} عقد)</td>
+          <td style="font-weight:800;color:var(--gold2);">${fmt(totalValue)}</td>
+          <td style="color:#10b981;">${fmt(grandPaid)}</td>
+          <td style="color:#f43f5e;">${fmt(grandRem)}</td>
+          <td colspan="3"></td>
+        </tr></tfoot>`:''}
+      </table>
+    </div>
+  </div>`;
+}
+
+function buildPaymentsTable(c){
+  if(!(c.payments||[]).length) return '<div style="color:var(--text4);font-size:12px;">لا توجد دفعات مسجلة</div>';
+  let rows='';
+  c.payments.forEach((p,pi)=>{
+    rows+='<tr>'+
+      '<td style="font-weight:600;">'+(p.label||'دفعة '+(pi+1))+'</td>'+
+      '<td>'+(p.dueDate||'—')+'</td>'+
+      '<td>'+(p.paidDate||'—')+'</td>'+
+      '<td style="font-weight:700;">'+fmt(p.amount||0)+' '+SAR+'</td>'+
+      '<td><span style="background:'+(p.status==='paid'?'rgba(16,185,129,0.12)':'rgba(245,158,11,0.12)')+';color:'+(p.status==='paid'?'#10b981':'#f59e0b')+';border-radius:50px;padding:2px 10px;font-size:11px;">'+(p.status==='paid'?'✓ مدفوع':'معلقة')+'</span></td>'+
+      '<td>'+(p.status!=='paid'?'<button onclick="event.stopPropagation();payContractPayment(\''+c.id+'\','+pi+')" style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:3px 8px;color:#10b981;font-size:11px;cursor:pointer;">دفع ✓</button>':'')+'</td>'+
+    '</tr>';
+  });
+  return '<table class="tbl" style="font-size:12px;"><thead><tr><th>الدفعة</th><th>تاريخ الاستحقاق</th><th>تاريخ الدفع</th><th>المبلغ</th><th>الحالة</th><th></th></tr></thead><tbody>'+rows+'</tbody></table>';
+}
+
+function toggleContractDetail(id){
+  const row = document.getElementById('ctr-'+id);
+  if(!row) return;
+  row.style.display = row.style.display==='none'?'table-row':'none';
+}
+
+function refreshContractsTable(){
+  const el = document.getElementById('contracts-tbody');
+  if(!el){ render(); return; }
+  // Re-render via full render to keep state consistent
+  const contracts = DB.contracts||[];
+  const now = new Date();
+  now.setHours(0,0,0,0);
+  const q = (contractsFilter.search||'').toLowerCase();
+  const st = contractsFilter.status||'';
+  const tp = contractsFilter.type||'';
+  const filtered = contracts.filter(c=>{
+    if(st && c.status!==st) return false;
+    if(tp && c.type!==tp) return false;
+    if(q){
+      const hay=(c.contractNo+' '+c.tenant+' '+c.asset+' '+c.notes+' '+(c.party||'')+' '+(c.type||'')).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  let tableRows='';
+  if(!filtered.length){
+    tableRows='<tr><td colspan="13" style="text-align:center;padding:30px;color:var(--text4);">لا توجد عقود تطابق الفلتر</td></tr>';
+  } else {
+    filtered.forEach(c=>{
+      const paid=(c.payments||[]).filter(p=>p.status==='paid').reduce((s,p)=>s+(p.amount||0),0);
+      const totalPay=(c.payments||[]).reduce((s,p)=>s+(p.amount||0),0);
+      const remaining=totalPay-paid;
+      const daysLeft=c.endDate?Math.ceil((new Date(c.endDate)-now)/86400000):null;
+      const sc=c.status==='active'?'#10b981':c.status==='expired'?'#f43f5e':'#f59e0b';
+      const st2=c.status==='active'?'ساري':c.status==='expired'?'منتهي':'معلق';
+      const nextPay=(c.payments||[]).find(p=>p.status!=='paid');
+      const daysLeftColor=daysLeft!==null?(daysLeft<=7&&daysLeft>=0?'#f43f5e':daysLeft<0?'#94a3b8':'var(--text)'):'var(--text)';
+      const pct=totalPay>0?Math.round(paid/totalPay*100):0;
+      tableRows+=
+        '<tr style="cursor:pointer;" onclick="toggleContractDetail(\''+c.id+'\')">'+
+        '<td style="font-weight:700;color:var(--gold2);">'+(c.contractNo||'—')+'</td>'+
+        '<td style="font-weight:700;">'+c.tenant+'</td>'+
+        '<td style="color:var(--text3);">'+(c.type||'—')+'</td>'+
+        '<td style="color:var(--text3);">'+(c.asset||'—')+'</td>'+
+        '<td style="color:var(--text3);">'+(c.party||'—')+'</td>'+
+        '<td>'+(c.startDate||'—')+'</td>'+
+        '<td style="color:'+daysLeftColor+';font-weight:'+(daysLeft!==null&&daysLeft<=30?'700':'400')+';">'+(c.endDate||'—')+'</td>'+
+        '<td style="font-weight:700;color:var(--gold2);">'+fmt(c.value||0)+'</td>'+
+        '<td style="color:#10b981;font-weight:600;">'+fmt(paid)+'</td>'+
+        '<td style="color:#f43f5e;font-weight:600;">'+fmt(remaining)+'</td>'+
+        '<td>'+
+          '<div style="display:flex;align-items:center;gap:5px;">'+
+          '<div style="flex:1;height:5px;background:rgba(0,0,0,0.1);border-radius:3px;overflow:hidden;min-width:40px;">'+
+            '<div style="height:100%;width:'+pct+'%;background:#10b981;border-radius:3px;"></div></div>'+
+          '<span style="font-size:11px;color:var(--text3);">'+pct+'%</span></div>'+
+        '</td>'+
+        '<td><span style="background:'+sc+'18;color:'+sc+';border:1px solid '+sc+'33;border-radius:50px;padding:2px 8px;font-size:11px;font-weight:700;">'+st2+'</span></td>'+
+        '<td style="white-space:nowrap;">'+
+          '<button onclick="event.stopPropagation();openModal(\'editContract\',\''+c.id+'\')" style="background:rgba(212,168,67,0.1);border:1px solid rgba(212,168,67,0.3);border-radius:6px;padding:3px 8px;color:var(--gold2);font-size:11px;cursor:pointer;">✏️</button> '+
+          '<button onclick="event.stopPropagation();deleteContract(\''+c.id+'\')" style="background:rgba(244,63,94,0.08);border:1px solid rgba(244,63,94,0.2);border-radius:6px;padding:3px 8px;color:#f43f5e;font-size:11px;cursor:pointer;">🗑</button>'+
+        '</td>'+
+        '</tr>'+
+        '<tr id="ctr-'+c.id+'" style="display:none;"><td colspan="13" style="padding:0;">'+
+          '<div style="background:rgba(255,255,255,0.03);border-radius:8px;padding:14px;margin:4px 0;">'+
+            '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px;">'+
+              (c.notes?'<div><span style="font-size:10px;color:var(--text4);">ملاحظات</span><div style="font-size:12px;margin-top:2px;">'+c.notes+'</div></div>':'')+
+              (nextPay?'<div><span style="font-size:10px;color:var(--text4);">الدفعة القادمة</span><div style="font-size:12px;font-weight:700;color:#f59e0b;margin-top:2px;">'+fmt(nextPay.amount)+' '+SAR+' — '+nextPay.dueDate+'</div></div>':'')+
+              '<div><span style="font-size:10px;color:var(--text4);">عدد الدفعات</span><div style="font-size:12px;margin-top:2px;">'+(c.payments||[]).length+' دفعة</div></div>'+
+            '</div>'+
+            buildPaymentsTable(c)+
+          '</div>'+
+        '</td></tr>';
+    });
+  }
+  el.innerHTML = tableRows;
+}
+
+function exportContractsExcel(){
+  const contracts = DB.contracts||[];
+  const now = new Date();
+  const q = (contractsFilter.search||'').toLowerCase();
+  const st = contractsFilter.status||'';
+  const tp = contractsFilter.type||'';
+  const filtered = contracts.filter(c=>{
+    if(st && c.status!==st) return false;
+    if(tp && c.type!==tp) return false;
+    if(q){
+      const hay=(c.contractNo+' '+c.tenant+' '+c.asset+' '+c.notes+' '+(c.party||'')+' '+(c.type||'')).toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const statusLabel = {active:'ساري',expired:'منتهي',suspended:'معلق'};
+
+  // Build rows — one row per payment
+  let rows = [];
+  filtered.forEach(c=>{
+    const totalPay=(c.payments||[]).reduce((s,p)=>s+(p.amount||0),0);
+    const paid=(c.payments||[]).filter(p=>p.status==='paid').reduce((s,p)=>s+(p.amount||0),0);
+    const remaining=totalPay-paid;
+    if(!(c.payments||[]).length){
+      rows.push([
+        c.contractNo||'',c.tenant||'',c.type||'',c.asset||'',c.party||'',
+        c.startDate||'',c.endDate||'',c.value||0,
+        statusLabel[c.status]||c.status,'','','','','',paid,remaining,c.notes||''
+      ]);
+    } else {
+      c.payments.forEach((p,pi)=>{
+        rows.push([
+          c.contractNo||'',c.tenant||'',c.type||'',c.asset||'',c.party||'',
+          c.startDate||'',c.endDate||'',c.value||0,
+          statusLabel[c.status]||c.status,
+          p.label||'دفعة '+(pi+1),p.dueDate||'',p.paidDate||'',p.amount||0,
+          p.status==='paid'?'مدفوع':'معلقة',
+          paid,remaining,c.notes||''
+        ]);
+      });
+    }
+  });
+
+  const headers = ['رقم العقد','المستأجر/الطرف','نوع العقد','الأصل/الموضوع','الطرف الآخر','تاريخ البدء','تاريخ الانتهاء','قيمة العقد','حالة العقد','الدفعة','تاريخ الاستحقاق','تاريخ الدفع','مبلغ الدفعة','حالة الدفعة','إجمالي المدفوع','إجمالي المتبقي','ملاحظات'];
+
+  // Build CSV with BOM for Arabic
+  let csv = '﻿' + headers.join(',') + '\n';
+  rows.forEach(r=>{
+    csv += r.map(v=>{
+      const s = String(v===null||v===undefined?'':v);
+      return s.includes(',')||s.includes('"')||s.includes('\n') ? '"'+s.replace(/"/g,'""')+'"' : s;
+    }).join(',') + '\n';
+  });
+
+  const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'العقود_'+(new Date().toISOString().slice(0,10))+'.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('✅ تم تصدير '+rows.length+' سجل','#10b981');
 }
 
 
@@ -5843,9 +6143,21 @@ function getModalHTML(type,data){
     <div class="sheet-title"><h3>${isEdit?'✏️ تعديل العقد':'📄 عقد جديد'}</h3>${close}</div>
     <div class="form-row c2" style="margin-bottom:10px;">
       <input placeholder="رقم العقد" id="nc-no" class="inp" value="${c.contractNo||''}">
-      <input placeholder="اسم المستأجر" id="nc-tenant" class="inp" value="${c.tenant||''}" autofocus>
+      <input placeholder="المستأجر / الطرف الأول" id="nc-tenant" class="inp" value="${c.tenant||''}" autofocus>
     </div>
-    <input placeholder="الأصل / العقار المستأجر" id="nc-asset" class="inp" style="margin-bottom:10px;" value="${c.asset||''}">
+    <div class="form-row c2" style="margin-bottom:10px;">
+      <select class="sel" id="nc-type">
+        <option value="">-- نوع العقد --</option>
+        <option value="إيجار" ${c.type==='إيجار'?'selected':''}>إيجار</option>
+        <option value="صيانة" ${c.type==='صيانة'?'selected':''}>صيانة</option>
+        <option value="توريد" ${c.type==='توريد'?'selected':''}>توريد</option>
+        <option value="خدمات" ${c.type==='خدمات'?'selected':''}>خدمات</option>
+        <option value="مقاولة" ${c.type==='مقاولة'?'selected':''}>مقاولة</option>
+        <option value="أخرى" ${c.type==='أخرى'?'selected':''}>أخرى</option>
+      </select>
+      <input placeholder="الطرف الآخر (جهة التعاقد)" id="nc-party" class="inp" value="${c.party||''}">
+    </div>
+    <input placeholder="الأصل / الموضوع / العقار" id="nc-asset" class="inp" style="margin-bottom:10px;" value="${c.asset||''}">
     <div class="form-row c2" style="margin-bottom:10px;">
       <div>
         <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">تاريخ البداية</div>
