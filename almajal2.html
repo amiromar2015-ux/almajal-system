@@ -2882,34 +2882,41 @@ function extractsHTML(){
     const pName=projById(e.projectId).name;
     const vat=+e.vat||0;
     const disc=+e.discount||0;
-    const net=+e.netAmount||(+e.amount+vat-disc);
+    const dueAmt=+e.dueAmt||0;
+    const advance=+e.advance||0;
+    const net=+e.netAmount||(+e.amount - dueAmt - advance + vat - disc);
     return `<tr>
       <td style="font-weight:800;color:var(--gold2);">${e.number||'—'}</td>
       <td style="font-weight:600;font-size:12px;">${pName}</td>
       <td style="color:var(--text3);">${MONTHS_AR[((e.month||1)-1)]||'—'} ${e.year||''}</td>
-      <td style="color:#818cf8;font-weight:600;">${e.dueDate||'—'}</td>
       <td style="font-weight:700;color:var(--gold2);">${fmt(e.amount)} ${SAR}</td>
+      <td style="color:#f43f5e;">${dueAmt?fmt(dueAmt)+' '+SAR:'—'}</td>
+      <td style="color:#f43f5e;">${advance?fmt(advance)+' '+SAR:'—'}</td>
       <td style="color:#818cf8;">${vat?fmt(vat)+' '+SAR:'—'}</td>
       <td style="color:#f43f5e;">${disc?fmt(disc)+' '+SAR:'—'}</td>
       <td style="font-weight:800;color:#10b981;">${fmt(net)} ${SAR}</td>
       <td style="color:var(--text3);font-size:11px;">${e.approvalDate||'—'}</td>
-      <td style="color:var(--text3);font-size:11px;">${e.payDate||'—'}</td>
       <td><span class="badge badge-${e.status==='paid'?'green':'yellow'}">${e.status==='paid'?'✅ مدفوع':'⏳ معلق'}</span></td>
-      <td style="white-space:nowrap;">
-        ${e.status==='pending'?`<button onclick="payExtract('${e.id}')" style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:4px 8px;color:#10b981;font-size:11px;cursor:pointer;font-family:var(--font);">💰 دفع</button> `:''}
+      <td style="white-space:nowrap;display:flex;gap:4px;align-items:center;">
+        ${e.status==='pending'?`<button onclick="payExtract('${e.id}')" style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:4px 8px;color:#10b981;font-size:11px;cursor:pointer;font-family:var(--font);">💰 دفع</button>`:''}
+        <button onclick="editExtract('${e.id}')" style="background:rgba(212,168,67,0.1);border:1px solid rgba(212,168,67,0.25);border-radius:6px;padding:4px 8px;color:var(--gold2);font-size:11px;cursor:pointer;font-family:var(--font);">✏ تعديل</button>
         <button onclick="deleteExtract('${e.id}')" style="background:none;border:none;cursor:pointer;color:#f43f5e;font-size:14px;" title="حذف">🗑</button>
       </td>
     </tr>`;
   }).join('');
 
   // ── صف الإجمالي ──
+  const pDueAmt=projExts.reduce((s,e)=>s+(+e.dueAmt||0),0);
+  const pAdvance=projExts.reduce((s,e)=>s+(+e.advance||0),0);
   const totRow=projExts.length?`<tr style="background:rgba(212,168,67,0.07);">
-    <td colspan="4" style="font-weight:700;font-size:11px;color:var(--text3);">الإجمالي (${projExts.length} مستخلص)</td>
+    <td colspan="3" style="font-weight:700;font-size:11px;color:var(--text3);">الإجمالي (${projExts.length} مستخلص)</td>
     <td style="font-weight:800;color:var(--gold2);">${fmt(pVal)} ${SAR}</td>
+    <td style="font-weight:700;color:#f43f5e;">${pDueAmt?fmt(pDueAmt)+' '+SAR:'—'}</td>
+    <td style="font-weight:700;color:#f43f5e;">${pAdvance?fmt(pAdvance)+' '+SAR:'—'}</td>
     <td style="font-weight:700;color:#818cf8;">${pVat?fmt(pVat)+' '+SAR:'—'}</td>
     <td style="font-weight:700;color:#f43f5e;">${pDisc?fmt(pDisc)+' '+SAR:'—'}</td>
     <td style="font-weight:800;color:#10b981;">${fmt(pNet||pVal)} ${SAR}</td>
-    <td colspan="4"></td>
+    <td colspan="3"></td>
   </tr>`:'';
 
   return `
@@ -2977,12 +2984,13 @@ function extractsHTML(){
           <table class="tbl">
             <thead><tr>
               <th>رقم المستخلص</th><th>المشروع</th><th>الشهر / السنة</th>
-              <th style="color:#818cf8;">📅 معاد للبند</th>
               <th>قيمة المستخلص</th>
-              <th style="color:#818cf8;">ضريبة 15%</th>
+              <th style="color:#f43f5e;">معاد للبند</th>
+              <th style="color:#f43f5e;">قسط الدفعة المقدمة</th>
+              <th style="color:#818cf8;">ضريبة القيمة المضافة</th>
               <th style="color:#f43f5e;">الحسم</th>
-              <th style="color:#10b981;">✅ صافي المستخلص</th>
-              <th>تاريخ الاعتماد</th><th>تاريخ الدفع</th><th>الحالة</th><th>إجراء</th>
+              <th style="color:#10b981;font-weight:800;">✅ صافي المستخلص</th>
+              <th>تاريخ الاعتماد</th><th>الحالة</th><th>إجراء</th>
             </tr></thead>
             <tbody>${rows}</tbody>
             <tfoot>${totRow}</tfoot>
@@ -6811,33 +6819,46 @@ function getModalHTML(type,data){
     </div>
     <div class="form-row c2" style="margin-bottom:10px;">
       <div>
-        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">معاد للبند</div>
-        <input type="date" id="ex-duedate" class="inp">
-      </div>
-      <div>
         <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">الحالة</div>
         <select class="sel" id="ex-status">
           <option value="pending">معلق</option>
           <option value="paid">مدفوع</option>
         </select>
       </div>
+      <div>
+        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">تاريخ الاعتماد</div>
+        <input type="date" id="ex-approval2" class="inp">
+      </div>
     </div>
-    <div class="form-row c3" style="margin-bottom:10px;">
+    <div style="margin-bottom:8px;font-size:11px;font-weight:700;color:var(--gold2);border-bottom:1px solid var(--border);padding-bottom:6px;">📊 تفاصيل الحساب</div>
+    <div class="form-row c2" style="margin-bottom:10px;">
       <div style="position:relative;">
-        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">ضريبة القيمة المضافة</div>
+        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">معاد للبند (خصم)</div>
+        <input type="number" placeholder="0" id="ex-dueamt" class="inp" style="padding-left:40px;" oninput="calcExtractNet()">
+        <span style="position:absolute;left:12px;bottom:12px;color:var(--text4);font-size:12px;">${SAR}</span>
+      </div>
+      <div style="position:relative;">
+        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">قسط الدفعة المقدمة (خصم)</div>
+        <input type="number" placeholder="0" id="ex-advance" class="inp" style="padding-left:40px;" oninput="calcExtractNet()">
+        <span style="position:absolute;left:12px;bottom:12px;color:var(--text4);font-size:12px;">${SAR}</span>
+      </div>
+    </div>
+    <div class="form-row c2" style="margin-bottom:10px;">
+      <div style="position:relative;">
+        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">ضريبة القيمة المضافة (+)</div>
         <input type="number" placeholder="0" id="ex-vat" class="inp" style="padding-left:40px;" oninput="calcExtractNet()">
         <span style="position:absolute;left:12px;bottom:12px;color:var(--text4);font-size:12px;">${SAR}</span>
       </div>
       <div style="position:relative;">
-        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">الحسم</div>
+        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">الحسم (خصم)</div>
         <input type="number" placeholder="0" id="ex-discount" class="inp" style="padding-left:40px;" oninput="calcExtractNet()">
         <span style="position:absolute;left:12px;bottom:12px;color:var(--text4);font-size:12px;">${SAR}</span>
       </div>
-      <div style="position:relative;">
-        <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">صافي المستخلص</div>
-        <input type="number" placeholder="يحسب تلقائياً" id="ex-net" class="inp" style="padding-left:40px;background:rgba(16,185,129,0.06);border-color:rgba(16,185,129,0.2);color:#10b981;font-weight:700;" readonly>
-        <span style="position:absolute;left:12px;bottom:12px;color:#10b981;font-size:12px;">${SAR}</span>
-      </div>
+    </div>
+    <div style="position:relative;margin-bottom:10px;">
+      <div style="font-size:11px;color:#10b981;font-weight:700;margin-bottom:4px;">✅ صافي المستخلص = القيمة - معاد للبند - قسط الدفعة + الضريبة - الحسم</div>
+      <input type="number" placeholder="يحسب تلقائياً" id="ex-net" class="inp" style="padding-left:40px;background:rgba(16,185,129,0.06);border-color:rgba(16,185,129,0.2);color:#10b981;font-weight:800;font-size:14px;" readonly>
+      <span style="position:absolute;left:12px;bottom:12px;color:#10b981;font-size:12px;">${SAR}</span>
     </div>
     <div style="margin-bottom:16px;">
       <div style="font-size:11px;color:var(--text4);margin-bottom:4px;">ملاحظات</div>
@@ -7978,43 +7999,84 @@ function printExtract(id){
 
 function calcExtractNet(){
   const amount=+document.getElementById('ex-amount')?.value||0;
+  const dueAmt=+document.getElementById('ex-dueamt')?.value||0;
+  const advance=+document.getElementById('ex-advance')?.value||0;
   const vat=+document.getElementById('ex-vat')?.value||0;
   const disc=+document.getElementById('ex-discount')?.value||0;
-  const net=amount+vat-disc;
+  // صافي = القيمة - معاد للبند - قسط الدفعة المقدمة + الضريبة - الحسم
+  const net=amount - dueAmt - advance + vat - disc;
   const netEl=document.getElementById('ex-net');
-  if(netEl) netEl.value=net>0?net:'';
+  if(netEl) netEl.value=net;
 }
 
-function saveExtract(){
-  const amount=+document.getElementById('ex-amount')?.value;
-  const number=document.getElementById('ex-number')?.value?.trim()||'';
-  if(!amount||amount<=0) return showToast('أدخل قيمة المستخلص','#f43f5e');
-  if(!number) return showToast('أدخل رقم المستخلص','#f43f5e');
-  if(!DB.extracts) DB.extracts=[];
+function getExtractFormData(){
   const status=document.getElementById('ex-status')?.value||'pending';
+  const amount=+document.getElementById('ex-amount')?.value||0;
+  const dueAmt=+document.getElementById('ex-dueamt')?.value||0;
+  const advance=+document.getElementById('ex-advance')?.value||0;
   const vat=+document.getElementById('ex-vat')?.value||0;
   const discount=+document.getElementById('ex-discount')?.value||0;
-  const netAmount=+document.getElementById('ex-net')?.value||(amount+vat-discount);
-  DB.extracts.push({
-    id: uid(),
-    number,
+  const netAmount=+document.getElementById('ex-net')?.value||(amount-dueAmt-advance+vat-discount);
+  return {
+    number: document.getElementById('ex-number')?.value?.trim()||'',
     projectId: document.getElementById('ex-proj')?.value||'',
     month: +document.getElementById('ex-month')?.value||new Date().getMonth()+1,
     year: +document.getElementById('ex-year')?.value||new Date().getFullYear(),
-    amount,
-    vat,
-    discount,
-    netAmount,
-    dueDate: document.getElementById('ex-duedate')?.value||'',
-    approvalDate: document.getElementById('ex-approval')?.value||'',
-    payDate: status==='paid'?today():'',
+    amount, dueAmt, advance, vat, discount, netAmount,
+    approvalDate: document.getElementById('ex-approval2')?.value||document.getElementById('ex-approval')?.value||'',
     notes: document.getElementById('ex-notes')?.value?.trim()||'',
     status,
-  });
-  logActivity('add','extract','مستخلص رقم '+number+' — '+amount);
+  };
+}
+
+function saveExtract(){
+  const data=getExtractFormData();
+  if(!data.amount||data.amount<=0) return showToast('أدخل قيمة المستخلص','#f43f5e');
+  if(!data.number) return showToast('أدخل رقم المستخلص','#f43f5e');
+  if(!DB.extracts) DB.extracts=[];
+  const editId=document.getElementById('ex-edit-id')?.value||'';
+  if(editId){
+    // تعديل مستخلص موجود
+    DB.extracts=DB.extracts.map(e=>e.id===editId?{...e,...data,payDate:data.status==='paid'?(e.payDate||today()):''}:e);
+    logActivity('edit','extract','تعديل مستخلص رقم '+data.number);
+    showToast('تم التعديل ✓','var(--gold)');
+  } else {
+    // إضافة جديد
+    DB.extracts.push({id:uid(),...data,payDate:data.status==='paid'?today():''});
+    logActivity('add','extract','مستخلص رقم '+data.number+' — '+data.amount);
+    showToast('تم حفظ المستخلص ✓','var(--gold)');
+  }
   saveDB(); closeModal();
-  showToast('تم حفظ المستخلص ✓','var(--gold)');
   currentTab='extracts'; render();
+}
+
+function editExtract(id){
+  const e=DB.extracts.find(x=>x.id===id);
+  if(!e) return;
+  openModal('addExtract');
+  setTimeout(()=>{
+    const set=(elId,val)=>{const el=document.getElementById(elId);if(el)el.value=val||'';};
+    set('ex-number',e.number);
+    set('ex-amount',e.amount);
+    set('ex-proj',e.projectId);
+    set('ex-month',e.month);
+    set('ex-year',e.year);
+    set('ex-dueamt',e.dueAmt||0);
+    set('ex-advance',e.advance||0);
+    set('ex-vat',e.vat||0);
+    set('ex-discount',e.discount||0);
+    set('ex-net',e.netAmount||0);
+    set('ex-approval2',e.approvalDate);
+    set('ex-notes',e.notes);
+    set('ex-status',e.status);
+    // حقل مخفي للـ id
+    let hiddenId=document.getElementById('ex-edit-id');
+    if(!hiddenId){hiddenId=document.createElement('input');hiddenId.type='hidden';hiddenId.id='ex-edit-id';document.querySelector('#modal-body')?.appendChild(hiddenId);}
+    hiddenId.value=id;
+    // تغيير عنوان الزر
+    const btn=document.querySelector('#modal-body .btn-gold');
+    if(btn) btn.textContent='✓ حفظ التعديلات';
+  },100);
 }
 
 function payExtract(id){
@@ -8025,16 +8087,18 @@ function payExtract(id){
 function exportExtractsToExcel(){
   const exts=DB.extracts||[];
   if(!exts.length) return showToast('لا توجد مستخلصات','#f43f5e');
-  const rows=[['رقم المستخلص','المشروع','الشهر','السنة','معاد للبند','قيمة المستخلص','ضريبة القيمة المضافة','الحسم','صافي المستخلص','تاريخ الاعتماد','تاريخ الدفع','الحالة','ملاحظات']];
+  const rows=[['رقم المستخلص','المشروع','الشهر','السنة','قيمة المستخلص','معاد للبند','قسط الدفعة المقدمة','ضريبة القيمة المضافة','الحسم','صافي المستخلص','تاريخ الاعتماد','تاريخ الدفع','الحالة','ملاحظات']];
   exts.forEach(e=>{
     const proj=DB.projects.find(p=>p.id===e.projectId)||{name:'—'};
     const vat=+e.vat||0;
     const disc=+e.discount||0;
-    const net=+e.netAmount||(+e.amount+vat-disc);
+    const dueAmt=+e.dueAmt||0;
+    const advance=+e.advance||0;
+    const net=+e.netAmount||(+e.amount - dueAmt - advance + vat - disc);
     rows.push([
       e.number||'',proj.name,
       MONTHS_AR[((e.month||1)-1)]||'',e.year||'',
-      e.dueDate||'',e.amount||0,vat,disc,net,
+      e.amount||0,dueAmt,advance,vat,disc,net,
       e.approvalDate||'',e.payDate||'',
       e.status==='paid'?'مدفوع':'معلق',
       e.notes||''
