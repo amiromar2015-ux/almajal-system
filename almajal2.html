@@ -2176,15 +2176,127 @@ function dashHTML(){
 
   const totals=pt.reduce((a,p)=>({approved:a.approved+p.approved,spent:a.spent+p.spent,pending:a.pending+p.pending,remaining:a.remaining+p.remaining}),{approved:0,spent:0,pending:0,remaining:0});
 
+  // ===== السيارات الأعلى مصاريف هذا الشهر =====
+  const nowD = new Date();
+  const thisYM = nowD.getFullYear()+'-'+(''+(nowD.getMonth()+1)).padStart(2,'0');
+  const prevD = new Date(nowD.getFullYear(), nowD.getMonth()-1, 1);
+  const prevYM = prevD.getFullYear()+'-'+(''+(prevD.getMonth()+1)).padStart(2,'0');
+
+  const monthInvs = DB.invoices.filter(i=>(i.date||'').startsWith(thisYM));
+  const prevMonthInvs = DB.invoices.filter(i=>(i.date||'').startsWith(prevYM));
+
+  // السيارات الأعلى مصاريف
+  const vehicleMap = {};
+  monthInvs.forEach(i=>{
+    if(!i.vehicleNo) return;
+    i.vehicleNo.split(',').forEach(v=>{
+      v=v.trim(); if(!v) return;
+      if(!vehicleMap[v]) vehicleMap[v]={total:0,count:0};
+      vehicleMap[v].total += (+i.total||+i.amount||0);
+      vehicleMap[v].count++;
+    });
+  });
+  const topVehicles = Object.entries(vehicleMap).sort((a,b)=>b[1].total-a[1].total).slice(0,5);
+
+  // الموردين الأكثر تعامل هذا الشهر
+  const supplierMap = {};
+  monthInvs.forEach(i=>{
+    if(!i.supplier) return;
+    if(!supplierMap[i.supplier]) supplierMap[i.supplier]={total:0,count:0};
+    supplierMap[i.supplier].total += (+i.total||+i.amount||0);
+    supplierMap[i.supplier].count++;
+  });
+  const topSuppliers = Object.entries(supplierMap).sort((a,b)=>b[1].total-a[1].total).slice(0,5);
+
+  // مقارنة الشهر الحالي بالشهر السابق
+  const thisMonthTotal = monthInvs.reduce((s,i)=>s+(+i.total||+i.amount||0),0);
+  const prevMonthTotal = prevMonthInvs.reduce((s,i)=>s+(+i.total||+i.amount||0),0);
+  const monthDiff = thisMonthTotal - prevMonthTotal;
+  const monthDiffPct = prevMonthTotal>0 ? Math.round(Math.abs(monthDiff)/prevMonthTotal*100) : 0;
+  const monthDiffColor = monthDiff>0?'#f43f5e':monthDiff<0?'#10b981':'#94a3b8';
+  const monthDiffIcon = monthDiff>0?'📈':monthDiff<0?'📉':'➡️';
+  const monthNames=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+  const thisMonthName = monthNames[nowD.getMonth()];
+  const prevMonthName = monthNames[prevD.getMonth()];
+
+  const vehiclesSection = topVehicles.length===0?'<div style="text-align:center;padding:20px;color:var(--text4);font-size:12px;">لا توجد فواتير سيارات هذا الشهر</div>':`
+    ${topVehicles.map(([vno,data],idx)=>{
+      const maxVal = topVehicles[0][1].total;
+      const pct = Math.round(data.total/maxVal*100);
+      const colors=['#f43f5e','#f59e0b','#6366f1','#10b981','#38bdf8'];
+      const col = colors[idx]||'#94a3b8';
+      return `<div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <span style="font-size:12px;font-weight:700;color:var(--text1);">🚗 ${vno}</span>
+          <span style="font-size:11px;font-weight:800;color:${col};">${fmt(data.total)} ${SAR}</span>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:4px;height:6px;overflow:hidden;">
+          <div style="width:${pct}%;height:100%;background:${col};border-radius:4px;transition:width .5s;"></div>
+        </div>
+        <div style="font-size:9px;color:var(--text4);margin-top:2px;">${data.count} فاتورة</div>
+      </div>`;
+    }).join('')}`;
+
+  const suppliersSection = topSuppliers.length===0?'<div style="text-align:center;padding:20px;color:var(--text4);font-size:12px;">لا توجد فواتير هذا الشهر</div>':`
+    ${topSuppliers.map(([name,data],idx)=>{
+      const maxVal = topSuppliers[0][1].total;
+      const pct = Math.round(data.total/maxVal*100);
+      const colors=['#6366f1','#8b5cf6','#a78bfa','#c4b5fd','#ddd6fe'];
+      const col = colors[idx]||'#94a3b8';
+      return `<div style="margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <span style="font-size:12px;font-weight:700;color:var(--text1);">${name.length>18?name.substring(0,18)+'...':name}</span>
+          <span style="font-size:11px;font-weight:800;color:${col};">${fmt(data.total)} ${SAR}</span>
+        </div>
+        <div style="background:rgba(255,255,255,0.06);border-radius:4px;height:6px;overflow:hidden;">
+          <div style="width:${pct}%;height:100%;background:${col};border-radius:4px;"></div>
+        </div>
+        <div style="font-size:9px;color:var(--text4);margin-top:2px;">${data.count} فاتورة</div>
+      </div>`;
+    }).join('')}`;
+
   return `
   <div style="margin-bottom:${alertBars?'4':'0'}px;">${alertBars}</div>
   <div class="grid2" style="margin-bottom:20px;">${cards}</div>
-  <div class="grid4">
+  <div class="grid4" style="margin-bottom:20px;">
     ${[{lb:'إجمالي الميزانيات',v:totals.approved,c:'var(--gold2)'},{lb:'إجمالي المصروف',v:totals.spent,c:'#f87171'},{lb:'مطالبات معلقة',v:totals.pending,c:'#38bdf8'},{lb:'إجمالي المتبقي',v:totals.remaining,c:'#34d399'}].map(k=>`
     <div class="glass" style="padding:14px 16px;">
       <div style="font-size:9px;color:var(--text4);letter-spacing:.8px;margin-bottom:6px;">${k.lb}</div>
       <div style="font-weight:900;font-size:18px;color:${k.c};">${fmt(k.v)} <span style="font-size:10px;font-weight:400;color:var(--text4);">${SAR}</span></div>
     </div>`).join('')}
+  </div>
+
+  <!-- مقارنة الشهر -->
+  <div class="glass" style="padding:16px;margin-bottom:16px;border-right:3px solid ${monthDiffColor};">
+    <div style="font-size:10px;color:var(--text4);letter-spacing:.8px;margin-bottom:10px;">📊 مقارنة الشهر الحالي بالشهر السابق</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-size:9px;color:var(--text4);margin-bottom:3px;">${prevMonthName}</div>
+        <div style="font-weight:800;font-size:16px;color:var(--text2);">${fmt(prevMonthTotal)} <span style="font-size:10px;color:var(--text4);">${SAR}</span></div>
+      </div>
+      <div style="font-size:22px;">${monthDiffIcon}</div>
+      <div>
+        <div style="font-size:9px;color:var(--text4);margin-bottom:3px;">${thisMonthName}</div>
+        <div style="font-weight:800;font-size:16px;color:var(--text1);">${fmt(thisMonthTotal)} <span style="font-size:10px;color:var(--text4);">${SAR}</span></div>
+      </div>
+      <div style="text-align:center;background:${monthDiffColor}18;border:1px solid ${monthDiffColor}33;border-radius:10px;padding:8px 14px;">
+        <div style="font-size:9px;color:var(--text4);">${monthDiff>0?'زيادة':monthDiff<0?'توفير':'لا تغيير'}</div>
+        <div style="font-weight:900;font-size:16px;color:${monthDiffColor};">${monthDiffPct}%</div>
+        <div style="font-size:9px;color:${monthDiffColor};">${monthDiff===0?'':fmt(Math.abs(monthDiff))+' '+SAR}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- السيارات الأعلى مصاريف + الموردين -->
+  <div class="grid2" style="margin-bottom:16px;">
+    <div class="glass" style="padding:16px;">
+      <div style="font-size:10px;color:var(--text4);letter-spacing:.8px;margin-bottom:14px;">🚗 السيارات الأعلى مصاريف — ${thisMonthName}</div>
+      ${vehiclesSection}
+    </div>
+    <div class="glass" style="padding:16px;">
+      <div style="font-size:10px;color:var(--text4);letter-spacing:.8px;margin-bottom:14px;">🏪 الموردين الأكثر تعامل — ${thisMonthName}</div>
+      ${suppliersSection}
+    </div>
   </div>`;
 }
 
@@ -4144,6 +4256,7 @@ function vehiclesHTML(){
           <button onclick="openModal('addVehicleExpense',''+v.id+'')" style="flex:1;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.25);border-radius:8px;padding:7px;color:#fcd34d;font-family:var(--font);font-weight:600;font-size:11px;cursor:pointer;">⛽ محروقات</button>
           <button onclick="openModal('addVehicleMaint','${v.id}')" style="flex:1;background:rgba(244,63,94,0.1);border:1px solid rgba(244,63,94,0.25);border-radius:8px;padding:7px;color:#f87171;font-family:var(--font);font-weight:600;font-size:11px;cursor:pointer;">🔧 صيانة</button>
           <button onclick="openModal('editVehicle','${v.id}')" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:7px 10px;color:var(--text3);font-family:var(--font);font-size:11px;cursor:pointer;">✏️</button>
+          <button onclick="showVehicleInvoiceLog('${v.plateNo||v.name||v.id}')" style="background:rgba(99,102,241,0.1);border:1px solid rgba(99,102,241,0.25);border-radius:8px;padding:7px 10px;color:#a5b4fc;font-family:var(--font);font-size:11px;cursor:pointer;">📋 سجل</button>
         </div>
       </div>`;
     }).join('')}
@@ -4461,11 +4574,121 @@ function saveInvoiceRow(){
   if(projId&&lineId){
     DB.transactions.push({id:uid(),projectId:projId,budgetLineId:lineId,vault:'cash',type:'out',amount,description:'فاتورة — '+supplier,date,payMethod:'cash'});
   }
+  // ===== تنبيه الفاتورة المكررة =====
+  if(amount>0 && supplier && date && projId){
+    const dup = DB.invoices.slice(0,-1).find(i=>
+      Math.abs((+i.total||+i.amount||0) - total) < 0.01 &&
+      i.supplier === supplier &&
+      i.date === date &&
+      i.projectId === projId
+    );
+    if(dup){
+      const confirmed = confirm(
+        '⚠️ تنبيه: فاتورة مكررة محتملة!\n\n' +
+        'يوجد فاتورة بنفس المورد والمبلغ والتاريخ والمشروع:\n' +
+        '• المورد: ' + dup.supplier + '\n' +
+        '• المبلغ: ' + fmt(+dup.total||+dup.amount||0) + ' ' + SAR + '\n' +
+        '• التاريخ: ' + dup.date + '\n\n' +
+        'هل تريد الحفظ على أي حال؟'
+      );
+      if(!confirmed){ DB.invoices.pop(); return; }
+    }
+  }
+
+  // ===== تنبيه تكرار القطعة على نفس السيارة =====
+  if(vehicleNo && desc){
+    const vehicles = vehicleNo.split(',').map(v=>v.trim()).filter(Boolean);
+    vehicles.forEach(vNo=>{
+      const prevInvs = DB.invoices.slice(0,-1).filter(i=>{
+        const iVehicles = (i.vehicleNo||'').split(',').map(v=>v.trim());
+        return iVehicles.includes(vNo) && i.desc && i.desc.trim()===desc.trim();
+      });
+      if(prevInvs.length>0){
+        const historyLines = prevInvs.slice(0,5).map(i=>
+          '• ' + i.date + ' — ' + fmt(+i.total||+i.amount||0) + ' ' + SAR + ' — ' + (i.supplier||'')
+        ).join('\n');
+        const more = prevInvs.length>5 ? '\n... و' + (prevInvs.length-5) + ' فواتير أخرى' : '';
+        alert(
+          '📋 سجل القطعة على السيارة رقم: ' + vNo + '\n\n' +
+          'الوصف: ' + desc + '\n' +
+          'سبق صرف هذه القطعة/الخدمة ' + prevInvs.length + ' مرة:\n\n' +
+          historyLines + more + '\n\n' +
+          '✅ تم حفظ الفاتورة.'
+        );
+      }
+    });
+  }
+
   saveDB(); closeModal(); render();
   showToast('✅ تم حفظ الفاتورة','#10b981');
 }
 
 
+
+// ===== سجل صيانة السيارة =====
+function showVehicleInvoiceLog(plateNo){
+  if(!plateNo) return;
+  const invs = DB.invoices.filter(i=>{
+    if(!i.vehicleNo) return false;
+    return i.vehicleNo.split(',').map(v=>v.trim()).includes(plateNo.trim());
+  }).sort((a,b)=>b.date.localeCompare(a.date));
+
+  const totalAmt = invs.reduce((s,i)=>s+(+i.total||+i.amount||0),0);
+
+  const rows = invs.length===0
+    ? '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text4);">لا توجد فواتير مسجلة لهذه السيارة</td></tr>'
+    : invs.map((inv,idx)=>{
+        const proj = DB.projects.find(p=>p.id===inv.projectId);
+        const color = idx%2===0?'rgba(255,255,255,0.02)':'transparent';
+        return `<tr style="background:${color};">
+          <td style="padding:10px 12px;font-size:12px;color:var(--text3);">${inv.date||''}</td>
+          <td style="padding:10px 12px;font-size:12px;color:var(--text1);font-weight:600;">${inv.desc||'—'}</td>
+          <td style="padding:10px 12px;font-size:12px;color:var(--text2);">${inv.supplier||'—'}</td>
+          <td style="padding:10px 12px;font-size:12px;color:var(--text3);">${proj?proj.name:'—'}</td>
+          <td style="padding:10px 12px;font-size:13px;color:#fcd34d;font-weight:700;text-align:left;">${fmt(+inv.total||+inv.amount||0)} ${SAR}</td>
+        </tr>`;
+      }).join('');
+
+  const html = `
+    <div style="padding:20px;max-height:80vh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+        <div>
+          <div style="font-weight:900;font-size:16px;color:var(--text1);">📋 سجل الصيانة والفواتير</div>
+          <div style="font-size:12px;color:var(--text4);margin-top:4px;">🚗 السيارة: <strong style="color:var(--gold2);">${plateNo}</strong></div>
+        </div>
+        <div style="text-align:left;">
+          <div style="font-size:9px;color:var(--text4);">إجمالي المصروف</div>
+          <div style="font-weight:900;font-size:18px;color:#f43f5e;">${fmt(totalAmt)} ${SAR}</div>
+          <div style="font-size:9px;color:var(--text4);">${invs.length} فاتورة</div>
+        </div>
+      </div>
+      <div style="overflow-x:auto;border-radius:10px;border:1px solid var(--border);">
+        <table style="width:100%;border-collapse:collapse;">
+          <thead>
+            <tr style="background:rgba(255,255,255,0.04);">
+              <th style="padding:10px 12px;font-size:10px;color:var(--text4);text-align:right;font-weight:600;">التاريخ</th>
+              <th style="padding:10px 12px;font-size:10px;color:var(--text4);text-align:right;font-weight:600;">الوصف / القطعة</th>
+              <th style="padding:10px 12px;font-size:10px;color:var(--text4);text-align:right;font-weight:600;">المورد</th>
+              <th style="padding:10px 12px;font-size:10px;color:var(--text4);text-align:right;font-weight:600;">المشروع</th>
+              <th style="padding:10px 12px;font-size:10px;color:var(--text4);text-align:left;font-weight:600;">المبلغ</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+          ${invs.length>0?`<tfoot>
+            <tr style="background:rgba(252,211,77,0.06);border-top:2px solid rgba(252,211,77,0.2);">
+              <td colspan="4" style="padding:10px 12px;font-weight:800;font-size:13px;color:var(--gold2);">الإجمالي</td>
+              <td style="padding:10px 12px;font-weight:900;font-size:14px;color:#fcd34d;text-align:left;">${fmt(totalAmt)} ${SAR}</td>
+            </tr>
+          </tfoot>`:''}
+        </table>
+      </div>
+    </div>`;
+
+  // عرض في modal
+  document.getElementById('modal-title').textContent = '';
+  document.getElementById('modal-body').innerHTML = html;
+  document.getElementById('modal').style.display='flex';
+}
 
 let tempContractPayments = [];
 
