@@ -6018,35 +6018,48 @@ function deleteInvoiceRow(idx){
 }
 
 function exportInvoicesExcel(){
+  if(typeof XLSX==='undefined'){ showToast('جاري تحميل مكتبة Excel...','#6366f1'); return; }
   const invs=DB.invoices||[];
   if(!invs.length) return showToast('لا توجد فواتير','#f43f5e');
-  const rows=[['رقم الفاتورة','المورد','وصف الخدمة','رقم السيارة','رقم الأصل','المشروع','البند','التاريخ','القيمة','الضريبة','الإجمالي']];
-  invs.forEach(inv=>{
-    const proj=DB.projects.find(p=>p.id===inv.projectId)||{name:'—'};
-    const line=DB.lines.find(l=>l.id===inv.lineId)||{category:'—'};
+
+  const kashfNo = prompt('أدخل رقم الكشف التفصيلي:','') || '';
+
+  const rows = [];
+  rows.push(['رقم الكشف التفصيلي : ' + kashfNo,'','','','','','','','','']);
+  rows.push(['','','','','','','','','','']);
+  rows.push(['م','اسم المورد','البيان','رقم لوحة السيارة / المعدة','رقم الأصل','رقم الفاتورة','التاريخ','القيمة','الضريبة','الإجمالي']);
+
+  let totalAmt=0, totalTax=0, totalAll=0;
+  invs.forEach((inv, idx)=>{
+    const amt  = parseFloat(inv.amount)||0;
+    const tax  = parseFloat(inv.tax)||0;
+    const tot  = parseFloat(inv.total)||(amt+tax);
+    totalAmt += amt; totalTax += tax; totalAll += tot;
     rows.push([
-      inv.invoiceNo||'',
+      idx+1,
       inv.supplier||'',
       inv.desc||'',
       inv.vehicleNo||'',
       inv.assetNo||'',
-      proj.name,
-      line.category,
+      inv.invoiceNo||'',
       inv.date||'',
-      inv.amount||0,
-      inv.tax||0,
-      inv.total||0
+      amt, tax, tot
     ]);
   });
-  const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
-  const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download='فواتير_'+today()+'.csv';
-  a.click();
-  showToast('✅ تم تصدير Excel','#10b981');
-}
 
+  rows.push(['الاجمالي','','','','','','', totalAmt, totalTax, totalAll]);
+  rows.push(['','','','','','','','','','']);
+  rows.push(['','محاسب المشاريع','','','مدير المنطقة الغربية لقطاع الخدمات البيئية','','','','الاعتماد /','']);
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [
+    {wch:5},{wch:22},{wch:28},{wch:20},{wch:12},{wch:15},{wch:12},{wch:12},{wch:12},{wch:14}
+  ];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'كشف تفصيلي');
+  XLSX.writeFile(wb, 'كشف_تفصيلي_'+today()+'.xlsx');
+  showToast('✅ تم تصدير الكشف التفصيلي','#10b981');
+}
 function importInvoicesExcel(){
   document.getElementById('inv-excel-input').click();
 }
