@@ -8562,41 +8562,67 @@ function exportInvoicesReportExcel(){
     return [idx+1, inv.supplier||'', inv.desc||'', inv.vehicleNo||'', inv.assetNo||'', inv.invoiceNo||'', inv.date||'', amt, tax, tot];
   });
 
-  // بناء HTML جدول للطباعة كـ Excel
+  // بناء HTML جدول للطباعة كـ Excel - مطابق للنموذج الأصلي
   const html = `
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
 <head><meta charset="UTF-8">
 <style>
   body{font-family:Arial;direction:rtl;}
   table{border-collapse:collapse;width:100%;}
-  .title{background:#EBF3FB;color:#1F4E79;font-size:14pt;font-weight:bold;padding:8px;text-align:right;}
-  .header{background:#1F4E79;color:white;font-weight:bold;text-align:center;padding:6px;border:1px solid white;font-size:10pt;}
-  .data{text-align:center;padding:5px;border:1px solid #AAAAAA;font-size:9pt;}
-  .alt{background:#DEEAF1;}
-  .total{background:#1F4E79;color:white;font-weight:bold;text-align:center;padding:6px;border:1px solid #1F4E79;}
-  .sig{font-weight:bold;text-align:center;padding:8px;}
+  /* العنوان - مدمج A1:J1 - خلفية خضراء - نص وسط - ارتفاع 54px */
+  .title{background:#A9D08E;color:#000000;font-size:13pt;font-weight:bold;padding:12px 8px;text-align:center;height:54px;vertical-align:middle;}
+  /* صف فارغ بين العنوان والهيدر - ارتفاع 39px */
+  .empty-row td{height:39px;border:none;}
+  /* الهيدر - خلفية خضراء - نص وسط - ارتفاع 53px - بحدود */
+  .header{background:#A9D08E;color:#000000;font-weight:bold;text-align:center;padding:6px;border:1px solid #000000;font-size:10pt;height:53px;vertical-align:middle;}
+  /* صفوف البيانات - بيضاء - بحدود - ارتفاع 53px */
+  .data{text-align:center;padding:5px;border:1px solid #000000;font-size:9pt;height:53px;vertical-align:middle;background:#ffffff;}
+  /* صف الإجمالي - أول 7 خلايا مدمجة (الاجمالي) + 3 قيم - خلفية خضراء */
+  .total-label{background:#A9D08E;color:#000000;font-weight:bold;text-align:center;padding:6px;border:1px solid #000000;height:53px;vertical-align:middle;}
+  .total-val{background:#A9D08E;color:#000000;font-weight:bold;text-align:center;padding:6px;border:1px solid #000000;height:53px;vertical-align:middle;}
+  .total-empty{background:#ffffff;border:none;height:53px;}
+  /* صف التوقيعات - نص عريض - وسط */
+  .sig{font-weight:bold;text-align:center;padding:15px 8px;border:none;}
 </style></head>
 <body>
 <table>
+<!-- صف العنوان - مدمج كل الأعمدة العشرة -->
 <tr><td colspan="10" class="title">رقم الكشف التفصيلي : ${esc(kashfNo)}</td></tr>
-<tr><td colspan="10" style="height:5px;"></td></tr>
+<!-- صف فارغ فاصل -->
+<tr class="empty-row"><td colspan="10"></td></tr>
+<!-- صف الهيدر -->
 <tr>
-  <td class="header">م</td><td class="header">اسم المورد</td><td class="header">البيان</td>
-  <td class="header">رقم لوحة السيارة / المعدة</td><td class="header">رقم الأصل</td>
-  <td class="header">رقم الفاتورة</td><td class="header">التاريخ</td>
-  <td class="header">القيمة</td><td class="header">الضريبة</td><td class="header">الإجمالي</td>
+  <td class="header">م</td>
+  <td class="header">اسم المورد</td>
+  <td class="header">البيان</td>
+  <td class="header">رقم لوحة السيارة / المعدة</td>
+  <td class="header">رقم الاصل</td>
+  <td class="header">رقم الفاتورة</td>
+  <td class="header">التاريخ</td>
+  <td class="header">القيمة</td>
+  <td class="header">الضريبة</td>
+  <td class="header">الإجمالي</td>
 </tr>
-${dataRows.map((r,i)=>`<tr>${r.map(v=>`<td class="data${i%2===1?' alt':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}
+<!-- صفوف البيانات - كلها بيضاء بدون تلوين متناوب (النموذج الأصلي كله أبيض) -->
+${dataRows.map((r)=>`<tr>${r.map(v=>`<td class="data">${esc(v)}</td>`).join('')}</tr>`).join('')}
+<!-- صف الإجمالي - A:G مدمجة كـ "الاجمالي" + H,I,J قيم -->
 <tr>
-  <td class="total">الاجمالي</td><td class="total"></td><td class="total"></td><td class="total"></td>
-  <td class="total"></td><td class="total"></td><td class="total"></td>
-  <td class="total">${totalAmt.toFixed(2)}</td><td class="total">${totalTax.toFixed(2)}</td><td class="total">${totalAll.toFixed(2)}</td>
+  <td colspan="7" class="total-label">الاجمالي</td>
+  <td class="total-val">${totalAmt.toFixed(2)}</td>
+  <td class="total-val">${totalTax.toFixed(2)}</td>
+  <td class="total-val">${totalAll.toFixed(2)}</td>
 </tr>
-<tr><td colspan="10" style="height:5px;"></td></tr>
+<!-- صف فارغ فاصل -->
+<tr><td colspan="10" style="height:20px;border:none;"></td></tr>
+<!-- صف التوقيعات - محاسب المشاريع (B) | مدير المنطقة (E:G مدمجة) | الاعتماد (I:J مدمجة) -->
 <tr>
-  <td class="sig"></td><td class="sig">محاسب المشاريع</td><td class="sig"></td><td class="sig"></td>
-  <td class="sig">مدير المنطقة الغربية لقطاع الخدمات البيئية</td><td class="sig"></td><td class="sig"></td>
-  <td class="sig"></td><td class="sig">الاعتماد /</td><td class="sig"></td>
+  <td class="sig"></td>
+  <td class="sig">محاسب المشاريع</td>
+  <td class="sig"></td>
+  <td class="sig"></td>
+  <td colspan="3" class="sig">مدير المنطقة الغربية لقطاع الخدمات البيئية</td>
+  <td class="sig"></td>
+  <td colspan="2" class="sig">الاعتماد /</td>
 </tr>
 </table></body></html>`;
 
