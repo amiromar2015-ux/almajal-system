@@ -8508,6 +8508,7 @@ function updatePrintLines(projId){
 }
 
 function exportInvoicesReportExcel(){
+  if(typeof XLSX==='undefined'){ showToast('جاري تحميل مكتبة Excel...','#6366f1'); return; }
   const projId=document.getElementById('pr-proj')?.value;
   const month=+document.getElementById('pr-month')?.value;
   const year=+document.getElementById('pr-year')?.value;
@@ -8529,17 +8530,77 @@ function exportInvoicesReportExcel(){
 
   if(!invs.length) return showToast('لا توجد فواتير للتصدير','#f43f5e');
 
-  const rows=[['#','رقم الفاتورة','المورد','وصف الخدمة','رقم السيارة','البند','التاريخ','المبلغ','الضريبة','الإجمالي']];
-  invs.forEach((inv,idx)=>{
-    const line=DB.lines.find(l=>l.id===inv.lineId)||{category:'—'};
-    rows.push([idx+1,inv.invoiceNo||'—',inv.supplier||'—',inv.desc||'—',inv.vehicleNo||'—',line.category,inv.date||'—',inv.amount||0,inv.tax||0,inv.total||0]);
-  });
-  const totalAmt=invs.reduce((s,i)=>s+(i.amount||0),0);
-  const totalTax=invs.reduce((s,i)=>s+(i.tax||0),0);
-  const totalAll=invs.reduce((s,i)=>s+(i.total||0),0);
-  rows.push(['','','','','','','الإجمالي',totalAmt,totalTax,totalAll]);
+  const kashfNo = prompt('أدخل رقم الكشف التفصيلي:','') || '';
 
-  exportExcel(rows, 'الفواتير', 'كشف_فواتير_'+proj.name+'_'+monthName+'_'+year+'.xlsx');
+  const rows = [];
+  rows.push(['رقم الكشف التفصيلي : ' + kashfNo,'','','','','','','','','']);
+  rows.push(['','','','','','','','','','']);
+  rows.push(['م','اسم المورد','البيان','رقم لوحة السيارة / المعدة','رقم الأصل','رقم الفاتورة','التاريخ','القيمة','الضريبة','الإجمالي']);
+
+  let totalAmt=0, totalTax=0, totalAll=0;
+  invs.forEach((inv,idx)=>{
+    const amt=parseFloat(inv.amount)||0;
+    const tax=parseFloat(inv.tax)||0;
+    const tot=parseFloat(inv.total)||(amt+tax);
+    totalAmt+=amt; totalTax+=tax; totalAll+=tot;
+    rows.push([idx+1, inv.supplier||'', inv.desc||'', inv.vehicleNo||'', inv.assetNo||'', inv.invoiceNo||'', inv.date||'', amt, tax, tot]);
+  });
+
+  rows.push(['الاجمالي','','','','','','', totalAmt, totalTax, totalAll]);
+  rows.push(['','','','','','','','','','']);
+  rows.push(['','محاسب المشاريع','','','مدير المنطقة الغربية لقطاع الخدمات البيئية','','','','الاعتماد /','']);
+
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{wch:5},{wch:22},{wch:30},{wch:22},{wch:12},{wch:15},{wch:13},{wch:12},{wch:12},{wch:14}];
+
+  const headerStyle = {
+    font:{bold:true,color:{rgb:'FFFFFF'},sz:11},
+    fill:{fgColor:{rgb:'1F4E79'}},
+    alignment:{horizontal:'center',vertical:'center',wrapText:true,readingOrder:2},
+    border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}
+  };
+  const titleStyle = {
+    font:{bold:true,sz:13,color:{rgb:'1F4E79'}},
+    alignment:{horizontal:'right',vertical:'center',readingOrder:2}
+  };
+  const dataStyle = {
+    alignment:{horizontal:'center',vertical:'center',wrapText:true,readingOrder:2},
+    border:{top:{style:'thin',color:{rgb:'CCCCCC'}},bottom:{style:'thin',color:{rgb:'CCCCCC'}},left:{style:'thin',color:{rgb:'CCCCCC'}},right:{style:'thin',color:{rgb:'CCCCCC'}}}
+  };
+  const totalStyle = {
+    font:{bold:true,color:{rgb:'FFFFFF'},sz:11},
+    fill:{fgColor:{rgb:'1F4E79'}},
+    alignment:{horizontal:'center',vertical:'center',readingOrder:2},
+    border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}
+  };
+  const sigStyle = {font:{bold:true,sz:11},alignment:{horizontal:'center',vertical:'center',readingOrder:2}};
+
+  const totalRows=rows.length;
+  const cols=['A','B','C','D','E','F','G','H','I','J'];
+  rows.forEach((row,ri)=>{
+    cols.forEach((col,ci)=>{
+      const cellRef=col+(ri+1);
+      if(!ws[cellRef]) ws[cellRef]={v:'',t:'s'};
+      if(ri===0) ws[cellRef].s=titleStyle;
+      else if(ri===2) ws[cellRef].s=headerStyle;
+      else if(ri===totalRows-3) ws[cellRef].s=totalStyle;
+      else if(ri===totalRows-1) ws[cellRef].s=sigStyle;
+      else if(ri>2&&ri<totalRows-2) ws[cellRef].s=dataStyle;
+    });
+  });
+
+  ws['!rows']=[];
+  rows.forEach((_,i)=>{
+    if(i===0) ws['!rows'][i]={hpt:25};
+    else if(i===2) ws['!rows'][i]={hpt:30};
+    else ws['!rows'][i]={hpt:20};
+  });
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:9}}];
+
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'كشف تفصيلي');
+  XLSX.writeFile(wb,'كشف_تفصيلي_'+proj.name+'_'+monthName+'_'+year+'.xlsx');
+  showToast('✅ تم تصدير الكشف التفصيلي','#10b981');
 }
 
 
