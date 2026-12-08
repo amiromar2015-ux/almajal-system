@@ -8548,128 +8548,69 @@ function exportInvoicesReportExcel(){
   invs=invs.slice(fromIdx,toIdx);
   if(!invs.length) return showToast('لا توجد فواتير للتصدير','#f43f5e');
 
+  if(typeof XLSX==='undefined'){ showToast('جاري تحميل مكتبة Excel...','#6366f1'); return; }
+
   const kashfNo = prompt('أدخل رقم الكشف التفصيلي:','') || '';
 
-  // تحميل ExcelJS ديناميكياً
-  function doExport(){
-    const ExcelJS = window.ExcelJS;
-    const wb = new ExcelJS.Workbook();
-    wb.creator = 'AlMajal System';
-    const ws = wb.addWorksheet('كشف تفصيلي', {views:[{rightToLeft:true}]});
+  // قراءة template المنسق
+  const b64 = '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';
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+  const wb = XLSX.read(bytes, {type:'array', cellStyles:true});
+  const ws = wb.Sheets['كشف تفصيلي'];
 
-    // عرض الأعمدة
-    ws.columns = [
-      {width:6},{width:24},{width:32},{width:22},{width:13},{width:16},{width:14},{width:13},{width:13},{width:15}
-    ];
+  // كتابة رقم الكشف
+  ws['A1'].v = 'رقم الكشف التفصيلي : ' + kashfNo;
+  ws['A1'].w = 'رقم الكشف التفصيلي : ' + kashfNo;
 
-    // ===== صف رقم الكشف =====
-    ws.mergeCells('A1:J1');
-    const titleCell = ws.getCell('A1');
-    titleCell.value = 'رقم الكشف التفصيلي : ' + kashfNo;
-    titleCell.font = {bold:true, size:14, color:{argb:'FF1F4E79'}};
-    titleCell.alignment = {horizontal:'right', vertical:'middle', readingOrder:'rtl'};
-    ws.getRow(1).height = 28;
-
-    // ===== صف فارغ =====
-    ws.addRow([]);
-    ws.getRow(2).height = 8;
-
-    // ===== رأس الجدول =====
-    const headers = ['م','اسم المورد','البيان','رقم لوحة السيارة / المعدة','رقم الأصل','رقم الفاتورة','التاريخ','القيمة','الضريبة','الإجمالي'];
-    const headerRow = ws.addRow(headers);
-    headerRow.height = 32;
-    headerRow.eachCell(cell => {
-      cell.font = {bold:true, color:{argb:'FFFFFFFF'}, size:11};
-      cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F4E79'}};
-      cell.alignment = {horizontal:'center', vertical:'middle', wrapText:true, readingOrder:'rtl'};
-      cell.border = {
-        top:{style:'thin',color:{argb:'FF000000'}},
-        bottom:{style:'thin',color:{argb:'FF000000'}},
-        left:{style:'thin',color:{argb:'FF000000'}},
-        right:{style:'thin',color:{argb:'FF000000'}}
-      };
+  // حذف صفوف البيانات الفارغة القديمة (4 إلى 33)
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  
+  // كتابة البيانات من الصف 4
+  let totalAmt=0, totalTax=0, totalAll=0;
+  invs.forEach((inv,idx)=>{
+    const r = idx + 4; // يبدأ من صف 4
+    const amt=parseFloat(inv.amount)||0;
+    const tax=parseFloat(inv.tax)||0;
+    const tot=parseFloat(inv.total)||(amt+tax);
+    totalAmt+=amt; totalTax+=tax; totalAll+=tot;
+    const cols = ['A','B','C','D','E','F','G','H','I','J'];
+    const vals = [idx+1, inv.supplier||'', inv.desc||'', inv.vehicleNo||'', inv.assetNo||'', inv.invoiceNo||'', inv.date||'', amt, tax, tot];
+    cols.forEach((col,ci)=>{
+      const ref = col+r;
+      if(!ws[ref]) ws[ref]={};
+      ws[ref].v = vals[ci];
+      ws[ref].t = (ci>=7)?'n':'s';
+      ws[ref].w = String(vals[ci]);
     });
+  });
 
-    // ===== البيانات =====
-    let totalAmt=0, totalTax=0, totalAll=0;
-    invs.forEach((inv,idx)=>{
-      const amt=parseFloat(inv.amount)||0;
-      const tax=parseFloat(inv.tax)||0;
-      const tot=parseFloat(inv.total)||(amt+tax);
-      totalAmt+=amt; totalTax+=tax; totalAll+=tot;
-      const dataRow = ws.addRow([idx+1, inv.supplier||'', inv.desc||'', inv.vehicleNo||'', inv.assetNo||'', inv.invoiceNo||'', inv.date||'', amt, tax, tot]);
-      dataRow.height = 20;
-      dataRow.eachCell(cell => {
-        cell.alignment = {horizontal:'center', vertical:'middle', wrapText:true, readingOrder:'rtl'};
-        cell.border = {
-          top:{style:'thin',color:{argb:'FFCCCCCC'}},
-          bottom:{style:'thin',color:{argb:'FFCCCCCC'}},
-          left:{style:'thin',color:{argb:'FFCCCCCC'}},
-          right:{style:'thin',color:{argb:'FFCCCCCC'}}
-        };
-        // تلوين الصفوف بالتناوب
-        if(idx%2===1){
-          cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFF0F4FF'}};
-        }
-      });
-      // تنسيق الأرقام
-      ['H','I','J'].forEach(col=>{
-        ws.getCell(col+(idx+4)).numFmt = '#,##0.00';
-      });
-    });
+  // صف الإجمالي بعد البيانات
+  const totalRowNum = invs.length + 4;
+  ['A','B','C','D','E','F','G','H','I','J'].forEach((col,ci)=>{
+    const ref = col+totalRowNum;
+    if(!ws[ref]) ws[ref]={};
+    const vals = ['الاجمالي','','','','','','',totalAmt,totalTax,totalAll];
+    ws[ref].v = vals[ci];
+    ws[ref].t = (ci>=7)?'n':'s';
+    ws[ref].w = String(vals[ci]);
+  });
 
-    // ===== صف الإجمالي =====
-    const totalRow = ws.addRow(['الاجمالي','','','','','','', totalAmt, totalTax, totalAll]);
-    totalRow.height = 24;
-    totalRow.eachCell(cell => {
-      cell.font = {bold:true, color:{argb:'FFFFFFFF'}, size:12};
-      cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F4E79'}};
-      cell.alignment = {horizontal:'center', vertical:'middle', readingOrder:'rtl'};
-      cell.border = {
-        top:{style:'medium',color:{argb:'FF000000'}},
-        bottom:{style:'medium',color:{argb:'FF000000'}},
-        left:{style:'thin',color:{argb:'FF000000'}},
-        right:{style:'thin',color:{argb:'FF000000'}}
-      };
-    });
-    ['H','I','J'].forEach(col=>{
-      const r = invs.length+4;
-      ws.getCell(col+r).numFmt = '#,##0.00';
-    });
+  // صف التوقيعات
+  const sigRow = totalRowNum + 2;
+  const sigData = {B:'محاسب المشاريع', E:'مدير المنطقة الغربية لقطاع الخدمات البيئية', I:'الاعتماد /'};
+  Object.entries(sigData).forEach(([col,val])=>{
+    const ref = col+sigRow;
+    if(!ws[ref]) ws[ref]={};
+    ws[ref].v = val; ws[ref].t='s'; ws[ref].w=val;
+  });
 
-    // ===== صف فارغ =====
-    ws.addRow([]);
+  // تحديث نطاق الورقة
+  ws['!ref'] = 'A1:J'+(sigRow);
 
-    // ===== صف التوقيعات =====
-    const sigRow = ws.addRow(['','محاسب المشاريع','','','مدير المنطقة الغربية لقطاع الخدمات البيئية','','','','الاعتماد /','']);
-    sigRow.height = 28;
-    sigRow.eachCell(cell => {
-      cell.font = {bold:true, size:11};
-      cell.alignment = {horizontal:'center', vertical:'middle', readingOrder:'rtl'};
-    });
-
-    // تصدير الملف
-    wb.xlsx.writeBuffer().then(buffer=>{
-      const blob = new Blob([buffer], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'كشف_تفصيلي_'+proj.name+'_'+monthName+'_'+year+'.xlsx';
-      a.click();
-      showToast('✅ تم تصدير الكشف التفصيلي','#10b981');
-    });
-  }
-
-  // تحميل ExcelJS إذا لم تكن محملة
-  if(window.ExcelJS){
-    doExport();
-  } else {
-    const script = document.createElement('script');
-    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js';
-    script.onload = doExport;
-    script.onerror = ()=>showToast('فشل تحميل مكتبة التنسيق','#f43f5e');
-    document.head.appendChild(script);
-    showToast('جاري تحميل مكتبة التنسيق...','#6366f1');
-  }
+  XLSX.writeFile(wb, 'كشف_تفصيلي_'+proj.name+'_'+monthName+'_'+year+'.xlsx', {cellStyles:true, bookSST:false});
+  showToast('✅ تم تصدير الكشف التفصيلي','#10b981');
 }
 function printInvoicesReport(){
   const projId=document.getElementById('pr-proj')?.value;
