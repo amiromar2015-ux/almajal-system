@@ -191,6 +191,26 @@ select option{background:#ffffff;}
 .print-header{display:none;}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// تفعيل دعم التنسيق الكامل في مكتبة XLSX
+(function(){
+  if(typeof XLSX === 'undefined') return;
+  var origWrite = XLSX.write;
+  XLSX.write = function(wb, opts){
+    opts = opts || {};
+    opts.cellStyles = true;
+    return origWrite(wb, opts);
+  };
+  var origWriteFile = XLSX.writeFile;
+  XLSX.writeFile = function(wb, filename, opts){
+    opts = opts || {};
+    opts.cellStyles = true;
+    opts.bookSST = false;
+    opts.type = 'binary';
+    return origWriteFile(wb, filename, opts);
+  };
+})();
+</script>
 <script src="./شركة مجموعة المجال العربي — نظام إدارة التكاليف_files/firebase-app-compat.js.download"></script>
 <script src="./شركة مجموعة المجال العربي — نظام إدارة التكاليف_files/firebase-firestore-compat.js.download"></script>
 <style id="mttstyle">
@@ -8508,7 +8528,6 @@ function updatePrintLines(projId){
 }
 
 function exportInvoicesReportExcel(){
-  if(typeof XLSX==='undefined'){ showToast('جاري تحميل مكتبة Excel...','#6366f1'); return; }
   const projId=document.getElementById('pr-proj')?.value;
   const month=+document.getElementById('pr-month')?.value;
   const year=+document.getElementById('pr-year')?.value;
@@ -8527,83 +8546,131 @@ function exportInvoicesReportExcel(){
   const fromIdx=(parseInt(document.getElementById('pr-from')?.value)||1)-1;
   const toIdx=parseInt(document.getElementById('pr-to')?.value)||invs.length;
   invs=invs.slice(fromIdx,toIdx);
-
   if(!invs.length) return showToast('لا توجد فواتير للتصدير','#f43f5e');
 
   const kashfNo = prompt('أدخل رقم الكشف التفصيلي:','') || '';
 
-  const rows = [];
-  rows.push(['رقم الكشف التفصيلي : ' + kashfNo,'','','','','','','','','']);
-  rows.push(['','','','','','','','','','']);
-  rows.push(['م','اسم المورد','البيان','رقم لوحة السيارة / المعدة','رقم الأصل','رقم الفاتورة','التاريخ','القيمة','الضريبة','الإجمالي']);
+  // تحميل ExcelJS ديناميكياً
+  function doExport(){
+    const ExcelJS = window.ExcelJS;
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'AlMajal System';
+    const ws = wb.addWorksheet('كشف تفصيلي', {views:[{rightToLeft:true}]});
 
-  let totalAmt=0, totalTax=0, totalAll=0;
-  invs.forEach((inv,idx)=>{
-    const amt=parseFloat(inv.amount)||0;
-    const tax=parseFloat(inv.tax)||0;
-    const tot=parseFloat(inv.total)||(amt+tax);
-    totalAmt+=amt; totalTax+=tax; totalAll+=tot;
-    rows.push([idx+1, inv.supplier||'', inv.desc||'', inv.vehicleNo||'', inv.assetNo||'', inv.invoiceNo||'', inv.date||'', amt, tax, tot]);
-  });
+    // عرض الأعمدة
+    ws.columns = [
+      {width:6},{width:24},{width:32},{width:22},{width:13},{width:16},{width:14},{width:13},{width:13},{width:15}
+    ];
 
-  rows.push(['الاجمالي','','','','','','', totalAmt, totalTax, totalAll]);
-  rows.push(['','','','','','','','','','']);
-  rows.push(['','محاسب المشاريع','','','مدير المنطقة الغربية لقطاع الخدمات البيئية','','','','الاعتماد /','']);
+    // ===== صف رقم الكشف =====
+    ws.mergeCells('A1:J1');
+    const titleCell = ws.getCell('A1');
+    titleCell.value = 'رقم الكشف التفصيلي : ' + kashfNo;
+    titleCell.font = {bold:true, size:14, color:{argb:'FF1F4E79'}};
+    titleCell.alignment = {horizontal:'right', vertical:'middle', readingOrder:'rtl'};
+    ws.getRow(1).height = 28;
 
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{wch:5},{wch:22},{wch:30},{wch:22},{wch:12},{wch:15},{wch:13},{wch:12},{wch:12},{wch:14}];
+    // ===== صف فارغ =====
+    ws.addRow([]);
+    ws.getRow(2).height = 8;
 
-  const headerStyle = {
-    font:{bold:true,color:{rgb:'FFFFFF'},sz:11},
-    fill:{fgColor:{rgb:'1F4E79'}},
-    alignment:{horizontal:'center',vertical:'center',wrapText:true,readingOrder:2},
-    border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}
-  };
-  const titleStyle = {
-    font:{bold:true,sz:13,color:{rgb:'1F4E79'}},
-    alignment:{horizontal:'right',vertical:'center',readingOrder:2}
-  };
-  const dataStyle = {
-    alignment:{horizontal:'center',vertical:'center',wrapText:true,readingOrder:2},
-    border:{top:{style:'thin',color:{rgb:'CCCCCC'}},bottom:{style:'thin',color:{rgb:'CCCCCC'}},left:{style:'thin',color:{rgb:'CCCCCC'}},right:{style:'thin',color:{rgb:'CCCCCC'}}}
-  };
-  const totalStyle = {
-    font:{bold:true,color:{rgb:'FFFFFF'},sz:11},
-    fill:{fgColor:{rgb:'1F4E79'}},
-    alignment:{horizontal:'center',vertical:'center',readingOrder:2},
-    border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}
-  };
-  const sigStyle = {font:{bold:true,sz:11},alignment:{horizontal:'center',vertical:'center',readingOrder:2}};
-
-  const totalRows=rows.length;
-  const cols=['A','B','C','D','E','F','G','H','I','J'];
-  rows.forEach((row,ri)=>{
-    cols.forEach((col,ci)=>{
-      const cellRef=col+(ri+1);
-      if(!ws[cellRef]) ws[cellRef]={v:'',t:'s'};
-      if(ri===0) ws[cellRef].s=titleStyle;
-      else if(ri===2) ws[cellRef].s=headerStyle;
-      else if(ri===totalRows-3) ws[cellRef].s=totalStyle;
-      else if(ri===totalRows-1) ws[cellRef].s=sigStyle;
-      else if(ri>2&&ri<totalRows-2) ws[cellRef].s=dataStyle;
+    // ===== رأس الجدول =====
+    const headers = ['م','اسم المورد','البيان','رقم لوحة السيارة / المعدة','رقم الأصل','رقم الفاتورة','التاريخ','القيمة','الضريبة','الإجمالي'];
+    const headerRow = ws.addRow(headers);
+    headerRow.height = 32;
+    headerRow.eachCell(cell => {
+      cell.font = {bold:true, color:{argb:'FFFFFFFF'}, size:11};
+      cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F4E79'}};
+      cell.alignment = {horizontal:'center', vertical:'middle', wrapText:true, readingOrder:'rtl'};
+      cell.border = {
+        top:{style:'thin',color:{argb:'FF000000'}},
+        bottom:{style:'thin',color:{argb:'FF000000'}},
+        left:{style:'thin',color:{argb:'FF000000'}},
+        right:{style:'thin',color:{argb:'FF000000'}}
+      };
     });
-  });
 
-  ws['!rows']=[];
-  rows.forEach((_,i)=>{
-    if(i===0) ws['!rows'][i]={hpt:25};
-    else if(i===2) ws['!rows'][i]={hpt:30};
-    else ws['!rows'][i]={hpt:20};
-  });
-  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:9}}];
+    // ===== البيانات =====
+    let totalAmt=0, totalTax=0, totalAll=0;
+    invs.forEach((inv,idx)=>{
+      const amt=parseFloat(inv.amount)||0;
+      const tax=parseFloat(inv.tax)||0;
+      const tot=parseFloat(inv.total)||(amt+tax);
+      totalAmt+=amt; totalTax+=tax; totalAll+=tot;
+      const dataRow = ws.addRow([idx+1, inv.supplier||'', inv.desc||'', inv.vehicleNo||'', inv.assetNo||'', inv.invoiceNo||'', inv.date||'', amt, tax, tot]);
+      dataRow.height = 20;
+      dataRow.eachCell(cell => {
+        cell.alignment = {horizontal:'center', vertical:'middle', wrapText:true, readingOrder:'rtl'};
+        cell.border = {
+          top:{style:'thin',color:{argb:'FFCCCCCC'}},
+          bottom:{style:'thin',color:{argb:'FFCCCCCC'}},
+          left:{style:'thin',color:{argb:'FFCCCCCC'}},
+          right:{style:'thin',color:{argb:'FFCCCCCC'}}
+        };
+        // تلوين الصفوف بالتناوب
+        if(idx%2===1){
+          cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFF0F4FF'}};
+        }
+      });
+      // تنسيق الأرقام
+      ['H','I','J'].forEach(col=>{
+        ws.getCell(col+(idx+4)).numFmt = '#,##0.00';
+      });
+    });
 
-  const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,ws,'كشف تفصيلي');
-  XLSX.writeFile(wb,'كشف_تفصيلي_'+proj.name+'_'+monthName+'_'+year+'.xlsx');
-  showToast('✅ تم تصدير الكشف التفصيلي','#10b981');
+    // ===== صف الإجمالي =====
+    const totalRow = ws.addRow(['الاجمالي','','','','','','', totalAmt, totalTax, totalAll]);
+    totalRow.height = 24;
+    totalRow.eachCell(cell => {
+      cell.font = {bold:true, color:{argb:'FFFFFFFF'}, size:12};
+      cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FF1F4E79'}};
+      cell.alignment = {horizontal:'center', vertical:'middle', readingOrder:'rtl'};
+      cell.border = {
+        top:{style:'medium',color:{argb:'FF000000'}},
+        bottom:{style:'medium',color:{argb:'FF000000'}},
+        left:{style:'thin',color:{argb:'FF000000'}},
+        right:{style:'thin',color:{argb:'FF000000'}}
+      };
+    });
+    ['H','I','J'].forEach(col=>{
+      const r = invs.length+4;
+      ws.getCell(col+r).numFmt = '#,##0.00';
+    });
+
+    // ===== صف فارغ =====
+    ws.addRow([]);
+
+    // ===== صف التوقيعات =====
+    const sigRow = ws.addRow(['','محاسب المشاريع','','','مدير المنطقة الغربية لقطاع الخدمات البيئية','','','','الاعتماد /','']);
+    sigRow.height = 28;
+    sigRow.eachCell(cell => {
+      cell.font = {bold:true, size:11};
+      cell.alignment = {horizontal:'center', vertical:'middle', readingOrder:'rtl'};
+    });
+
+    // تصدير الملف
+    wb.xlsx.writeBuffer().then(buffer=>{
+      const blob = new Blob([buffer], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'كشف_تفصيلي_'+proj.name+'_'+monthName+'_'+year+'.xlsx';
+      a.click();
+      showToast('✅ تم تصدير الكشف التفصيلي','#10b981');
+    });
+  }
+
+  // تحميل ExcelJS إذا لم تكن محملة
+  if(window.ExcelJS){
+    doExport();
+  } else {
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js';
+    script.onload = doExport;
+    script.onerror = ()=>showToast('فشل تحميل مكتبة التنسيق','#f43f5e');
+    document.head.appendChild(script);
+    showToast('جاري تحميل مكتبة التنسيق...','#6366f1');
+  }
 }
-
-
 function printInvoicesReport(){
   const projId=document.getElementById('pr-proj')?.value;
   const month=+document.getElementById('pr-month')?.value;
