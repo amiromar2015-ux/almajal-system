@@ -6052,9 +6052,65 @@ function exportInvoicesExcel(){
   rows.push(['','محاسب المشاريع','','','مدير المنطقة الغربية لقطاع الخدمات البيئية','','','','الاعتماد /','']);
 
   const ws = XLSX.utils.aoa_to_sheet(rows);
+
+  // عرض الأعمدة
   ws['!cols'] = [
-    {wch:5},{wch:22},{wch:28},{wch:20},{wch:12},{wch:15},{wch:12},{wch:12},{wch:12},{wch:14}
+    {wch:5},{wch:22},{wch:30},{wch:22},{wch:12},{wch:15},{wch:13},{wch:12},{wch:12},{wch:14}
   ];
+
+  // تنسيق الخلايا
+  const headerStyle = {
+    font:{bold:true, color:{rgb:'FFFFFF'}, sz:11},
+    fill:{fgColor:{rgb:'1F4E79'}},
+    alignment:{horizontal:'center', vertical:'center', wrapText:true, readingOrder:2},
+    border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}
+  };
+  const titleStyle = {
+    font:{bold:true, sz:13, color:{rgb:'1F4E79'}},
+    alignment:{horizontal:'right', vertical:'center', readingOrder:2}
+  };
+  const dataStyle = {
+    alignment:{horizontal:'center', vertical:'center', wrapText:true, readingOrder:2},
+    border:{top:{style:'thin',color:{rgb:'CCCCCC'}},bottom:{style:'thin',color:{rgb:'CCCCCC'}},left:{style:'thin',color:{rgb:'CCCCCC'}},right:{style:'thin',color:{rgb:'CCCCCC'}}}
+  };
+  const totalStyle = {
+    font:{bold:true, color:{rgb:'FFFFFF'}, sz:11},
+    fill:{fgColor:{rgb:'1F4E79'}},
+    alignment:{horizontal:'center', vertical:'center', readingOrder:2},
+    border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}
+  };
+  const sigStyle = {
+    font:{bold:true, sz:11},
+    alignment:{horizontal:'center', vertical:'center', readingOrder:2}
+  };
+
+  const totalRows = rows.length;
+  const cols = ['A','B','C','D','E','F','G','H','I','J'];
+
+  // تطبيق التنسيق على كل خلية
+  rows.forEach((row, ri) => {
+    cols.forEach((col, ci) => {
+      const cellRef = col + (ri+1);
+      if(!ws[cellRef]) ws[cellRef] = {v:'', t:'s'};
+      if(ri === 0) ws[cellRef].s = titleStyle;
+      else if(ri === 2) ws[cellRef].s = headerStyle;
+      else if(ri === totalRows-3) ws[cellRef].s = totalStyle;
+      else if(ri === totalRows-1) ws[cellRef].s = sigStyle;
+      else if(ri > 2 && ri < totalRows-2) ws[cellRef].s = dataStyle;
+    });
+  });
+
+  // ارتفاع الصفوف
+  ws['!rows'] = [];
+  rows.forEach((_, i) => {
+    if(i===0) ws['!rows'][i] = {hpt:25};
+    else if(i===2) ws['!rows'][i] = {hpt:30};
+    else ws['!rows'][i] = {hpt:20};
+  });
+
+  // دمج خلية رقم الكشف
+  ws['!merges'] = [{s:{r:0,c:0}, e:{r:0,c:9}}];
+
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'كشف تفصيلي');
   XLSX.writeFile(wb, 'كشف_تفصيلي_'+today()+'.xlsx');
